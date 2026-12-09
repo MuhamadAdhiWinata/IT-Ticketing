@@ -4,7 +4,7 @@ import { db } from '~/server/database/client';
 import { categories, optionMaster, tickets, users } from '~/server/database/schema';
 import { seedLayanan } from '~/server/services/layanan-seed';
 import {
-  activeValues, clearOptionCache, getOptions, isValidOption, saveOptions, seedOptionMaster,
+  activeValues, clearOptionCache, getOptions, getOptionEditor, isValidOption, saveOptions, seedOptionMaster,
 } from '~/server/services/option-master';
 import { CHANNELS, WORK_STATUSES, labelOf } from '~/utils/ticketSpec';
 
@@ -77,6 +77,29 @@ describe('benih option_master', () => {
 });
 
 describe('override per layanan', () => {
+  it('editor membedakan warisan, override kosong, dan kembali global; seed mempertahankan kosong', async () => {
+    expect((await getOptionEditor(sw)).overrides).not.toContain('UNIT');
+    await saveOptions({ group: 'UNIT', category_id: sw, options: [], empty_override: true });
+    await seedOptionMaster();
+    clearOptionCache();
+    expect((await getOptions(sw)).UNIT).toEqual([]);
+    expect(await activeValues('UNIT', sw)).toEqual([]);
+    expect((await getOptionEditor(sw)).overrides).toContain('UNIT');
+    expect(JSON.stringify(await getOptionEditor(sw))).not.toContain('__EMPTY_OVERRIDE__');
+    await saveOptions({ group: 'UNIT', category_id: sw, options: [] });
+    expect((await getOptionEditor(sw)).overrides).not.toContain('UNIT');
+    expect((await getOptions(sw)).UNIT).toHaveLength(4);
+  });
+
+  it('menyalin nilai global lama ke override dan menolak kosong untuk grup terkunci', async () => {
+    await saveOptions({ group: 'UNIT', category_id: sw, options: (await general('UNIT')).map(asInput) });
+    expect((await getOptions(sw)).UNIT!.some(o => o.value === 'Holding')).toBe(true);
+    await saveOptions({ group: 'UNIT', category_id: sw, options: [] });
+    await expect(saveOptions({ group: 'WORK_STATUS', category_id: sw, options: [], empty_override: true })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(saveOptions({ group: 'UNIT', options: [], empty_override: true })).rejects.toMatchObject({ statusCode: 400 });
+    await expect(saveOptions({ group: 'UNIT', category_id: sw, options: [{ value: 'X', label: 'X' }], empty_override: true })).rejects.toMatchObject({ statusCode: 400 });
+  });
+
   it('opsi layanan menimpa opsi umum untuk grup itu saja', async () => {
     await saveOptions({ group: 'UNIT', category_id: sw, options: [{ value: 'LNY', label: 'LNY' }, { value: 'SWONLY', label: 'Khusus SW' }] });
     expect((await getOptions(sw)).UNIT!.map(x => x.value)).toEqual(['LNY', 'SWONLY']);
@@ -169,6 +192,7 @@ describe('nilai dipakai tiket', () => {
     await ticket('TCK-OPT-OVERRIDE', { categoryId: sw, unit: 'LNY' });
     try {
       await expect(saveOptions({ group: 'UNIT', category_id: sw, options: [{ value: 'IIE', label: 'IIE' }] })).rejects.toMatchObject({ statusCode: 409 });
+      await expect(saveOptions({ group: 'UNIT', category_id: sw, options: [], empty_override: true })).rejects.toMatchObject({ statusCode: 409 });
       expect(await isValidOption('UNIT', 'LNY', sw)).toBe(true);
       await saveOptions({ group: 'UNIT', category_id: sw, options: [] });
       expect(await isValidOption('UNIT', 'LNY', sw)).toBe(true);

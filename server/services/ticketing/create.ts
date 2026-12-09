@@ -41,7 +41,7 @@ export async function createTicket(actor: Actor, input: unknown, opts: { strict?
   }
   const apps = await db.select().from(projectKendala).where(eq(projectKendala.categoryId, category.id));
   const app = apps.find(a => a.name === v.project_kendala);
-  if (!app && (v.project_kendala || apps.length || !profile.isProcurement)) fail(400, `project_kendala: pilih ${category.itemLabel} dari master ${category.name}`);
+  if (!app && (v.project_kendala || apps.length)) fail(400, `project_kendala: pilih ${category.itemLabel} dari master ${category.name}`);
   if (v.submodule) {
     if (!app) fail(400, 'submodule: pilih aplikasi terlebih dahulu');
     const mods = await db.select().from(submodules).where(eq(submodules.projectKendalaId, app.id));

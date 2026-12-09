@@ -11,7 +11,7 @@
           Manajemen Master Data
         </h1>
         <p class="text-xs text-muted-foreground">
-          Kelola master kategori, Aplikasi/Kendala &amp; Modul layanan IT terpisah, Dampak, Urgensi, prioritas P1-P4 beserta matriksnya, serta akun pengguna sistem.
+          Kelola Divisi Layanan, Aplikasi/Kendala &amp; Modul layanan IT terpisah, Dampak, Urgensi, prioritas P1-P4 beserta matriksnya, serta akun pengguna sistem.
         </p>
       </div>
 
@@ -35,8 +35,10 @@
           :class="activeTab === 'CATEGORIES' ? 'bg-surface text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
         >
           <FolderTree class="w-4 h-4" />
-          <span>Kategori & Aplikasi/Kendala ({{ store.categories.length }} Kategori, {{ store.projectKendala.length }} Aplikasi/Kendala)</span>
+          <span>Divisi Layanan & Aplikasi/Kendala ({{ store.categories.length }} Divisi Layanan, {{ store.projectKendala.length }} Aplikasi/Kendala)</span>
         </button>
+
+        <button @click="activeTab = 'OPTIONS'" class="min-h-11 px-4 py-2 rounded-xl text-xs font-bold focus-visible:outline-2 focus-visible:outline-primary" :class="activeTab === 'OPTIONS' ? 'bg-surface text-primary' : 'text-muted-foreground'">Master Opsi</button>
 
         <button
           @click="activeTab = 'PRIORITIES'"
@@ -88,71 +90,7 @@
       <!-- TAB 1: KATEGORI, APLIKASI/PROJECT & SUB MODUL (RELASIONAL TERPISAH) -->
       <div v-if="activeTab === 'CATEGORIES'" class="p-5 sm:p-6 space-y-8">
         
-        <!-- SECTION 1: MASTER KATEGORI INDUK -->
-        <div class="space-y-4">
-          <div class="flex items-center justify-between">
-            <div>
-              <h3 class="text-sm font-bold text-foreground flex items-center gap-2">
-                <FolderTree class="w-4 h-4 text-primary" />
-                <span>Tabel Master Kategori Induk</span>
-              </h3>
-              <p class="text-[11px] text-muted-foreground">Master divisi layanan yang tersedia pada form tiket.</p>
-            </div>
-            <button
-              @click="openAddCategoryModal"
-              class="px-3.5 py-1.5 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold rounded-xl flex items-center gap-1.5 shadow-xs"
-            >
-              <Plus class="w-4 h-4" />
-              <span>Tambah Kategori Baru</span>
-            </button>
-          </div>
-
-          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div
-              v-for="cat in store.categories"
-              :key="cat.id"
-              class="p-4 rounded-xl border border-border bg-muted space-y-3 shadow-xs"
-            >
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-3 min-w-0">
-                  <!-- Logo/Icon -->
-                  <div class="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-                    <FolderTree class="w-5 h-5 text-primary" />
-                  </div>
-                  <div class="min-w-0">
-                    <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span class="font-mono font-bold text-xs px-2.5 py-0.5 rounded bg-primary/5 text-primary border border-primary/15 shrink-0">
-                        {{ cat.id }}
-                      </span>
-                      <span class="font-bold text-sm text-foreground break-words min-w-0">{{ cat.name }}</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="flex items-center gap-2 shrink-0">
-                  <button
-                    @click="editCategory(cat)"
-                    class="px-3 py-1.5 max-md:min-h-11 text-xs font-bold rounded-lg bg-primary/10 text-primary hover:bg-primary/20 transition-colors"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    @click="deleteCategory(cat.id)"
-                    class="px-3 py-1.5 max-md:min-h-11 text-xs font-bold rounded-lg bg-rose-50 dark:bg-rose-950/20 text-rose-700 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-950/40 transition-colors"
-                  >
-                    Hapus
-                  </button>
-                </div>
-              </div>
-
-              <div class="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-border/60">
-                <span>Total {{ cat.item_label || 'Aplikasi/Kendala' }} Terhubung:</span>
-                <span class="font-mono font-bold text-foreground px-2 py-0.5 bg-surface rounded border border-border">
-                  {{ getProjectKendalaCount(cat.id) }} {{ cat.item_label || 'Aplikasi/Kendala' }}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
+        <LayananMasterPanel />
 
         <hr class="border-border" />
 
@@ -177,16 +115,16 @@
             </button>
           </div>
 
-          <!-- Filter Kategori Induk + Search -->
+          <!-- Filter Divisi Layanan + Search -->
           <div class="flex items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
-            <span class="font-bold text-foreground shrink-0">Filter Kategori Induk:</span>
+            <span class="font-bold text-foreground shrink-0">Filter Divisi Layanan:</span>
             <div class="min-w-[200px] flex-1">
               <AppSelect
                 v-model="selectedCategoryFilter"
                 :options="categoryFilterOptions"
                 size="sm"
                 searchable
-                searchPlaceholder="Cari kategori..."
+                searchPlaceholder="Cari Divisi Layanan..."
               />
             </div>
             <div class="min-w-[200px] flex-1">
@@ -205,7 +143,7 @@
               <thead>
                 <tr class="bg-muted border-b border-border text-[11px] font-bold uppercase text-muted-foreground">
                   <th class="p-3">ID Aplikasi/Kendala</th>
-                  <th class="p-3">Kategori Induk (FK: category_id)</th>
+                  <th class="p-3">Divisi Layanan</th>
                   <th class="p-3">Nama Aplikasi/Kendala</th>
                   <th class="p-3">Total Modul</th>
                   <th class="p-3 text-right">Aksi Record</th>
@@ -234,7 +172,7 @@
                   <td colspan="5" class="p-8 text-center text-muted-foreground text-xs">
                     {{ selectedCategoryFilter === 'ALL' && !projectKendalaSearch
                       ? 'Belum ada data Aplikasi/Kendala. Klik "Tambah Aplikasi/Kendala Baru" untuk menambah.'
-                      : `Tidak ditemukan Aplikasi/Kendala${projectKendalaSearch ? ` untuk "${projectKendalaSearch}"` : ''}${selectedCategoryFilter !== 'ALL' ? ' pada kategori ini' : ''}.` }}
+                      : `Tidak ditemukan Aplikasi/Kendala${projectKendalaSearch ? ` untuk "${projectKendalaSearch}"` : ''}${selectedCategoryFilter !== 'ALL' ? ' pada Divisi Layanan ini' : ''}.` }}
                   </td>
                 </tr>
               </tbody>
@@ -332,6 +270,7 @@
 
       <!-- TAB 2: PRIORITAS & TRIASE (Dampak, Urgensi, P1-P4, matriks) -->
       <TriageMasterPanel v-if="activeTab === 'PRIORITIES'" />
+      <FeaturesMasterOptionMasterPanel v-if="activeTab === 'OPTIONS'" />
       <SlaMasterPanel v-if="activeTab === 'SLA'" />
       <ImportPanel v-if="activeTab === 'IMPORT' && canImport" />
 
@@ -588,31 +527,6 @@
       </div>
     </div>
 
-    <!-- MODAL ADD / EDIT CATEGORY -->
-    <Teleport to="body">
-      <div v-if="isCategoryModalOpen" class="fixed inset-0 bg-foreground/40 backdrop-blur-sm z-modal flex items-center justify-center p-4">
-        <div class="bg-surface rounded-lg border border-border p-6 max-w-md w-full shadow-lg space-y-4">
-          <h3 class="text-base font-bold text-foreground">
-            {{ editingCatId ? 'Edit Kategori Induk' : 'Tambah Kategori Induk Baru' }}
-          </h3>
-          <form @submit.prevent="saveCategoryForm" class="space-y-3 text-xs">
-            <div>
-              <label class="block font-bold text-foreground mb-1">ID Kategori</label>
-              <input v-model="catForm.id" required :disabled="!!editingCatId" class="w-full px-3 py-2 rounded-xl border border-border bg-surface text-xs font-mono" />
-            </div>
-            <div>
-              <label class="block font-bold text-foreground mb-1">Nama Kategori</label>
-              <input v-model="catForm.name" required class="w-full px-3 py-2 rounded-xl border border-border bg-surface text-xs" />
-            </div>
-            <div class="pt-2 flex justify-end gap-2">
-              <button type="button" @click="isCategoryModalOpen = false" class="px-3 py-1.5 bg-muted rounded-xl font-bold">Batal</button>
-              <button type="submit" class="px-4 py-1.5 bg-primary text-primary-foreground rounded-xl font-bold">Simpan Kategori</button>
-            </div>
-          </form>
-        </div>
-      </div>
-    </Teleport>
-
     <!-- MODAL ADD / EDIT SUBCATEGORY (INDIVIDU RECORD) -->
     <Teleport to="body">
       <div v-if="isProjectKendalaModalOpen" class="fixed inset-0 bg-foreground/40 backdrop-blur-sm z-modal flex items-center justify-center p-4">
@@ -629,8 +543,8 @@
               <AppSelect
                 v-model="subForm.category_id"
                 :options="categoryFormOptions"
-                label="Pilih Kategori Induk (FK: category_id)"
-                placeholder="-- Pilih Kategori --"
+                label="Pilih Divisi Layanan"
+                placeholder="Pilih Divisi Layanan"
               />
             </div>
             <div>
@@ -841,9 +755,10 @@ import {
   Clock,
   FileSpreadsheet,
 } from 'lucide-vue-next';
-import type { CategoryItem, ProjectKendalaItem, SubmoduleItem, CompanyItem, DivisionItem, AppUser, UserRole } from '~/types';
+import type { ProjectKendalaItem, SubmoduleItem, CompanyItem, DivisionItem, AppUser, UserRole } from '~/types';
 import TriageMasterPanel from '~/components/features/Master/TriageMasterPanel.vue';
 import SlaMasterPanel from '~/components/features/Master/SlaMasterPanel.vue';
+import LayananMasterPanel from '~/components/features/Master/LayananMasterPanel.vue';
 import ImportPanel from '~/components/features/Master/ImportPanel.vue';
 import { CLAIM, roleHas } from '~/utils/permissions';
 import { nextId } from '~/utils/id';
@@ -856,7 +771,7 @@ const store = useAppStore();
 const { confirm: doConfirm, state: confirmState } = useConfirmModal();
 const { toast } = useToast();
 
-const activeTab = ref<'CATEGORIES' | 'PRIORITIES' | 'SLA' | 'ORG' | 'USERS' | 'IMPORT'>('CATEGORIES');
+const activeTab = ref<'CATEGORIES' | 'PRIORITIES' | 'SLA' | 'ORG' | 'USERS' | 'IMPORT' | 'OPTIONS'>('CATEGORIES');
 const canImport = computed(() => roleHas(store.currentUser?.role, CLAIM.IMPORT_MASTER));
 const selectedCategoryFilter = ref('ALL');
 const selectedProjectKendalaFilter = ref('ALL');
@@ -865,7 +780,7 @@ const projectKendalaSearch = ref('');
 const submoduleSearch = ref('');
 
 const categoryFilterOptions = computed(() => [
-  { value: 'ALL', label: `Semua Kategori (${store.projectKendala.length} record)` },
+  { value: 'ALL', label: `Semua Divisi Layanan (${store.projectKendala.length} record)` },
   ...store.categories.map(c => ({ value: c.id, label: `[${c.id}] ${c.name}` }))
 ]);
 
@@ -899,9 +814,6 @@ const divisionCompanyFilterOptions = computed(() => [
   ...store.companies.map(c => ({ value: c.id, label: `[${c.id}] ${c.name}` }))
 ]);
 // Modals: Category
-const isCategoryModalOpen = ref(false);
-const editingCatId = ref<string | null>(null);
-const catForm = ref({ id: '', name: '' });
 
 // Modals: ProjectKendala
 const isProjectKendalaModalOpen = ref(false);
@@ -963,40 +875,6 @@ const companyForm = ref({ id: '', name: '' });
 const isDivisionModalOpen = ref(false);
 const editingDivisionId = ref<string | null>(null);
 const divisionForm = ref({ id: '', company_id: '', name: '' });
-
-// Category methods
-const openAddCategoryModal = () => {
-  editingCatId.value = null;
-  catForm.value = { id: nextId(store.categories, 'CAT'), name: '' };
-  isCategoryModalOpen.value = true;
-};
-
-const editCategory = (cat: CategoryItem) => {
-  editingCatId.value = cat.id;
-  catForm.value = { id: cat.id, name: cat.name };
-  isCategoryModalOpen.value = true;
-};
-
-const saveCategoryForm = async () => {
-  const payload: CategoryItem = {
-    id: catForm.value.id,
-    name: catForm.value.name,
-  };
-  if (editingCatId.value) {
-    await store.updateCategory(payload);
-  } else {
-    await store.addCategory(payload);
-  }
-  isCategoryModalOpen.value = false;
-};
-
-const deleteCategory = async (id: string) => {
-  const itemLabel = store.categories.find(c => c.id === id)?.item_label || 'Aplikasi/Kendala';
-  const ok = await doConfirm('Hapus Kategori', `Hapus kategori ${id}? Semua ${itemLabel} & Modul terkait juga akan terhapus.`);
-  if (ok) {
-    await store.deleteCategory(id);
-  }
-};
 
 const getProjectKendalaCount = (catId: string) => {
   return store.projectKendala.filter(s => s.category_id === catId).length;
@@ -1309,7 +1187,6 @@ function closeOpenModal(): boolean {
   if (isDivisionModalOpen.value) { isDivisionModalOpen.value = false; return true; }
   if (isSubmoduleModalOpen.value) { isSubmoduleModalOpen.value = false; return true; }
   if (isProjectKendalaModalOpen.value) { isProjectKendalaModalOpen.value = false; return true; }
-  if (isCategoryModalOpen.value) { isCategoryModalOpen.value = false; return true; }
   return false;
 }
 

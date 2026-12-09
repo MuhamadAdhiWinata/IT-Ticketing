@@ -107,6 +107,12 @@
         </div>
 
         <AppSelect v-model="categoryFilter" :options="categoryOptions" label="Divisi Layanan" size="sm" />
+        <label class="min-w-0 text-xs text-foreground">Cakupan pekerjaan
+          <select v-model="workOwnershipFilter" class="min-h-11 w-full rounded-lg border border-border bg-surface px-3 focus-visible:outline-2 focus-visible:outline-primary">
+            <option value="MINE">Pekerjaan saya</option>
+            <option value="ALL">Semua</option>
+          </select>
+        </label>
         <AppSelect v-model="statusFilter" :options="statusOptions" size="sm" />
         <AppSelect v-model="priorityFilter" :options="priorityOptions" size="sm" />
         <AppSelect v-model="urgencyFilter" :options="urgencyOptions" size="sm" />
@@ -301,11 +307,13 @@ import TicketIncomingLog from '~/components/common/TicketIncomingLog.vue';
 import AppSelect from '~/components/common/AppSelect.vue';
 import { formatOrgLabel, formatRequesterIdentity } from '~/utils/identity';
 import { STATE_FILTERS, matchesStateFilter, ticketState } from '~/utils/ticketSpec';
+import { matchesWorkOwnership } from '~/utils/workOwnership';
 
 const isSlaBreached = (t: Ticket) =>
   !!t.sla && (t.sla.response_status === 'BREACHED' || t.sla.resolution_status === 'BREACHED') && !t.phase?.is_final;
 
 const appStore = useAppStore();
+const workOwnershipFilter = computed({ get: () => appStore.workOwnershipFilter, set: value => appStore.setWorkOwnershipFilter(value) });
 
 const props = withDefaults(defineProps<{
   tickets: Ticket[];
@@ -417,7 +425,7 @@ const filteredTickets = computed(() => {
     const matchPriority = priorityFilter.value === 'ALL' || t.p_level === priorityFilter.value;
     const matchUrgency = urgencyFilter.value === 'ALL' || t.urgency === urgencyFilter.value;
     const matchImpact = impactFilter.value === 'ALL' || t.impact === impactFilter.value;
-    return matchSearch && matchStatus && matchCategory && matchPriority && matchUrgency && matchImpact;
+    return matchesWorkOwnership(t, props.currentUser.id, workOwnershipFilter.value) && matchSearch && matchStatus && matchCategory && matchPriority && matchUrgency && matchImpact;
   });
 });
 
