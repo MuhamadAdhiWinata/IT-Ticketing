@@ -87,10 +87,14 @@ export async function saveCategoryPhases(categoryId: string, input: unknown) {
     for (const p of phases) if (p.id && !old.some(o => o.id === p.id)) fail(400, 'ID fase bukan milik Divisi Layanan ini');
     for (const p of old) {
       const next = phases.find(n => n.id === p.id);
-      if (next?.is_active) continue;
+      const flagsChanged = !!next && (+next.is_initial !== p.isInitial || +next.is_final !== p.isFinal || +next.pauses_sla !== p.pausesSla);
+      if (next?.is_active && !flagsChanged) continue;
       const current = await tx.select({ id: tickets.id }).from(tickets).where(eq(tickets.phaseId, p.id));
-      const history = !next ? await tx.select({ id: ticketPhaseLog.ticketId }).from(ticketPhaseLog).where(eq(ticketPhaseLog.phaseId, p.id)) : [];
+      const history = !next || flagsChanged ? await tx.select({ id: ticketPhaseLog.ticketId }).from(ticketPhaseLog).where(eq(ticketPhaseLog.phaseId, p.id)) : [];
       const count = new Set([...current, ...history].map(t => t.id)).size;
+      // Flag fase terpakai mengubah arti riwayat (SLA, selesai/berjalan); perubahan makna = fase baru.
+      if (count && flagsChanged) fail(409, `Fase "${p.name}" dipakai ${count} tiket. Sifat Awal/Akhir/Jeda SLA tidak dapat diubah; buat fase baru.`);
+      if (next?.is_active) continue;
       if (count) fail(409, next
         ? `Fase "${p.name}" masih menjadi fase sekarang ${count} tiket. Pindahkan tiket sebelum menonaktifkan fase.`
         : `Fase "${p.name}" dipakai ${count} tiket. Nonaktifkan (is_active=0), bukan hapus.`);

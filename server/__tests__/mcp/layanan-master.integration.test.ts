@@ -37,6 +37,9 @@ describe('L6 editor Divisi Layanan', () => {
     await saveCategoryPhases(cat.id, [{ ...phases[0]!, is_active: false }, { name: 'Awal baru', is_initial: true, actions: [] }, ...phases.slice(1)]);
     expect((await getPhases(cat.id))[0]!.name).toBe('Awal baru');
     expect((await listPhases(cat.id, true)).find(p => p.id === phases[0]!.id)!.is_active).toBe(false);
+    const saved = await listPhases(cat.id, true);
+    const flip = saved.map(p => p.id === phases[1]!.id ? { ...p, pauses_sla: true } : p);
+    await expect(saveCategoryPhases(cat.id, flip)).rejects.toMatchObject({ statusCode: 409, statusMessage: expect.stringContaining('fase baru') });
   });
 
   it('susunan, nama unik, ID lintas layanan, kunci aksi, peran; transaksi menjaga fase lama', async () => {
