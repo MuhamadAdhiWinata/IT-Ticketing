@@ -5,15 +5,17 @@ config({ path: resolve(process.cwd(), '.env') });
 
 import bcrypt from 'bcryptjs';
 import { randomBytes } from 'crypto';
-import { eq, sql } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db } from './client';
 import { seedRbac } from '../services/rbac';
 import { seedSlaMaster } from '../services/sla-master';
+import { seedOptionMaster } from '../services/option-master';
+import { seedLayanan } from '../services/layanan-seed';
 import { importDataset } from '../services/import';
 import { IMPORT_DATASETS } from '../../utils/importSpec';
-import { users, userPreferences, companySettings, categories } from './schema';
+import { users, userPreferences, companySettings } from './schema';
 
-// Seeder production: data kosong, hanya akun admin, company_settings 'default', dan 2 kategori.
+// Seeder production: data kosong, hanya akun admin, company_settings 'default', dan 3 Divisi Layanan.
 // Tidak menghapus apa pun dan aman diulang: yang sudah ada dilewati.
 // Aplikasi/Kendala, perusahaan, divisi, dan user lain diisi admin lewat menu Master Data.
 
@@ -44,18 +46,18 @@ await db.insert(companySettings).values({
 }).onDuplicateKeyUpdate({ set: { id: 'default' } });
 console.log("[SEED:PROD] company_settings 'default' siap.");
 
-// Form tiket mencari kategori dengan nama persis ini; tanpa keduanya tiket tidak bisa dibuat.
-await db.insert(categories).values([
-  { id: 'CAT-01', name: 'Support IT' },
-  { id: 'CAT-02', name: 'IT Programmer' },
-]).onDuplicateKeyUpdate({ set: { name: sql`name` } });
-console.log('[SEED:PROD] categories: Support IT, IT Programmer siap.');
+// Nama lama 'IT Programmer' / 'Support IT' dipertahankan (kode lama masih mencocokkan nama); code SW/SP/PD jadi pengenal baru.
+await seedLayanan();
+console.log('[SEED:PROD] Divisi Layanan (Software, Support, Pengadaan), fase, dan aksi siap.');
 
 await seedRbac();
 console.log('[SEED:PROD] peran, klaim, dan menu bawaan siap.');
 
 await seedSlaMaster();
 console.log('[SEED:PROD] master SLA bawaan siap.');
+
+await seedOptionMaster();
+console.log('[SEED:PROD] master opsi dropdown bawaan siap.');
 
 // Opsional: SEED_DIR=<folder> berisi <dataset>.csv (format = template di menu Import), mis. users.csv, companies.csv.
 // Diimpor berurutan dengan aturan yang sama dengan UI (id baru dibuat, id lama diperbarui, semua-atau-tidak per file).

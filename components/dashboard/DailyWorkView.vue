@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6">
+  <div class="min-w-0 space-y-6">
     <!-- Header Banner -->
     <div class="bg-surface rounded-lg border border-border p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
       <div class="space-y-1">
@@ -88,7 +88,7 @@
 
       <!-- Date Range Inputs with Step Navigation -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="flex-1 min-w-0 flex items-center gap-2 text-xs">
+        <div class="flex-1 min-w-0 flex flex-wrap sm:flex-nowrap items-center gap-2 text-xs">
           <!-- Step backward button -->
           <button
             @click="shiftRange(-1)"
@@ -98,26 +98,26 @@
             <ChevronLeft class="w-4 h-4" />
           </button>
 
-          <div class="flex-1 grid grid-cols-2 gap-2">
+          <div class="order-first basis-full min-w-0 sm:order-none sm:basis-auto sm:flex-1 grid grid-cols-2 gap-2">
             <!-- Start Date -->
-            <div class="flex flex-col">
+            <div class="min-w-0 flex flex-col">
               <span class="text-muted-foreground font-semibold text-[11px] mb-1">Dari:</span>
               <input
                 v-model="startDate"
                 type="date"
                 @change="onDateInputChange"
-                class="w-full px-2 py-1.5 rounded-lg border border-border bg-surface text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                class="min-w-0 w-full px-2 py-1.5 rounded-lg border border-border bg-surface text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
 
             <!-- End Date -->
-            <div class="flex flex-col">
+            <div class="min-w-0 flex flex-col">
               <span class="text-muted-foreground font-semibold text-[11px] mb-1">Sampai:</span>
               <input
                 v-model="endDate"
                 type="date"
                 @change="onDateInputChange"
-                class="w-full px-2 py-1.5 rounded-lg border border-border bg-surface text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
+                class="min-w-0 w-full px-2 py-1.5 rounded-lg border border-border bg-surface text-xs font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-primary"
               />
             </div>
           </div>
@@ -383,7 +383,6 @@
 
 <script setup lang="ts">
 import { isITRole } from '~/utils/roles';
-import { PHASES, type Phase } from '~/utils/ticketSpec';
 import { CLAIM, roleHas } from '~/utils/permissions';
 import { ref, computed, watch } from 'vue';
 import { useAppStore } from '~/stores/app';
@@ -449,7 +448,7 @@ const newWlStart = ref('09:00');
 const newWlFinish = ref('09:45');
 const newWlDuration = ref(45);
 const newWlDesc = ref('');
-const newWlStage = ref('Baru');
+const newWlStage = ref('');
 
 const itWorkers = computed(() => {
   return store.allUsers.filter(u => isITRole(u.role) && !roleHas(u.role, CLAIM.VIEW_ALL_WORKLOGS));
@@ -572,7 +571,7 @@ const completedInRangeCount = computed(() => {
   const start = startDate.value;
   const end = endDate.value;
   return store.tickets.filter(t => {
-    if (t.status !== 'SELESAI' || !t.completed_at) return false;
+    if (!t.phase?.is_final || !t.completed_at) return false;
     const completedDate = t.completed_at.split('T')[0]!;
     const inRange = completedDate >= start && completedDate <= end;
     const matchWorker = selectedWorkerId.value === 'ALL' || t.assignedTo === selectedWorkerId.value;
@@ -582,7 +581,7 @@ const completedInRangeCount = computed(() => {
 
 const onProgressCount = computed(() => {
   return store.tickets.filter(t => {
-    if (t.status !== 'PROCESS') return false;
+    if (!t.phase || t.phase.is_initial || t.phase.is_final) return false;
     const matchWorker = selectedWorkerId.value === 'ALL' || t.assignedTo === selectedWorkerId.value;
     return matchWorker;
   }).length;
@@ -593,16 +592,26 @@ const totalHoursInRange = computed(() => {
   return (totalMinutes / 60).toFixed(1);
 });
 
-// Semua tiket bisa dipilih; tahap yang tersedia mengikuti status (sama dengan detail tiket).
-const activeCandidateTickets = computed(() => store.tickets);
+const activeCandidateTickets = computed(() => store.tickets.filter(t => t.phase && !t.phase.is_initial));
 
-// Tahap = fase tiket; boleh fase saat ini atau sebelumnya (sama dengan server).
 const selectedWlTicket = computed(() => store.tickets.find(t => t.id === newWlTicketId.value));
 const stageOptions = computed(() => {
-  const cur = PHASES.indexOf((selectedWlTicket.value?.status_phase ?? 'Baru') as Phase);
-  return PHASES.slice(0, cur + 1).map(p => ({ value: p, label: p }));
+  const ticket = selectedWlTicket.value;
+  if (!ticket?.phase || ticket.phase.is_initial) return [];
+  const visited = new Set(ticket.phase_log.map(log => log.phase_id));
+  visited.add(ticket.phase.id);
+  return store.phasesOf(ticket.category_id)
+    .filter(phase => !phase.is_initial && visited.has(phase.id))
+    .map(phase => ({ value: phase.name, label: phase.name }));
 });
-watch(newWlTicketId, () => { newWlStage.value = selectedWlTicket.value?.status_phase ?? 'Baru'; });
+watch(stageOptions, options => {
+  if (!options.some(option => option.value === newWlStage.value)) {
+    newWlStage.value = options.find(option => option.value === selectedWlTicket.value?.phase?.name)?.value ?? options[0]?.value ?? '';
+  }
+});
+watch(newWlTicketId, () => {
+  newWlStage.value = selectedWlTicket.value?.phase?.name ?? '';
+});
 
 const workerOptions = computed(() => {
   return [
@@ -614,7 +623,7 @@ const workerOptions = computed(() => {
 const candidateTicketOptions = computed(() => {
   return activeCandidateTickets.value.map(t => ({
     value: t.id,
-    label: `[${t.id}] ${t.title} (${t.status})`
+    label: `[${t.id}] ${t.title} (${t.status_label || t.phase?.name || '-'})`
   }));
 });
 
@@ -634,7 +643,7 @@ const uploadInlineImage = async (file: File): Promise<string> => {
 };
 
 const submitWorklog = async () => {
-  if (!newWlTicketId.value || isRichTextEmpty(newWlDesc.value)) return;
+  if (!newWlTicketId.value || !stageOptions.value.some(option => option.value === newWlStage.value) || isRichTextEmpty(newWlDesc.value)) return;
 
   const currentWorker = store.allUsers.find(u => u.id === selectedWorkerId.value) || store.currentUser;
 
@@ -652,7 +661,7 @@ const submitWorklog = async () => {
   toast('Log pekerjaan berhasil disimpan.', 'success');
   newWlDesc.value = '';
   newWlTicketId.value = '';
-  newWlStage.value = 'Baru';
+  newWlStage.value = '';
   isAddModalOpen.value = false;
 };
 

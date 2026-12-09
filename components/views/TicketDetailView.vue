@@ -15,7 +15,7 @@
             </span>
           </h2>
           <p class="text-[11px] sm:text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5">
-            <span>Kategori: <strong class="text-foreground">{{ ticket.category }}</strong></span>
+            <span>Divisi Layanan: <strong class="text-foreground">{{ ticket.category }}</strong></span>
             <span class=" text-muted-foreground/50 dark:text-slate-700">•</span>
             <span v-if="ticket.location">Lokasi: <strong class="text-foreground">{{ ticket.location }}</strong></span>
           </p>
@@ -45,7 +45,7 @@
           <div class="flex items-center justify-between">
             <span class="text-xs text-muted-foreground">Status Saat Ini:</span>
             <span class="px-2 py-0.5 rounded text-xs font-bold bg-blue-100 dark:bg-blue-900/60 text-primary">
-              {{ ticket.status_label || ticket.status }}
+              {{ ticket.status_label || ticket.phase?.name || '-' }}
             </span>
           </div>
           <div class="flex flex-col gap-1">
@@ -55,7 +55,7 @@
                 <span
                   v-for="m in headerWorkers"
                   :key="m.id"
-                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-gradient-to-r from-blue-50 to-blue-100/80 dark:from-blue-950/60 dark:to-blue-900/40 border border-blue-200/80 dark:border-blue-800/60 shadow-xs"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 border border-primary/20"
                 >
                   <span class="w-5 h-5 rounded-full bg-primary dark:bg-[#52b5f2] flex items-center justify-center shrink-0">
                     <User class="w-3 h-3 text-primary-foreground" />
@@ -89,61 +89,7 @@
           <span class="text-[10px] text-muted-foreground">Klik fase untuk detail</span>
         </div>
 
-        <!-- Stepper Pipeline with Inter-step Connectors -->
-        <div class="py-2">
-          <div class="overflow-x-auto w-full px-1 py-2 custom-scrollbar">
-          <div class="flex items-center gap-3 sm:gap-4 w-max mx-auto">
-            <template v-for="(step, i) in stepperStages" :key="i">
-              <!-- Stepper Card -->
-              <div
-                :ref="(el: any) => { if (step.current) activeStepEl = el as HTMLElement }"
-                @click="selectedStepIndex = i"
-                :class="[
-                  'min-w-[130px] sm:min-w-[150px] shrink-0 p-3 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-between gap-2 shadow-xs relative bg-surface',
-                  selectedStepIndex === i
-                    ? 'border-primary shadow-sm ring-2 ring-primary/20'
-                    : step.current
-                    ? 'border-amber-400 dark:border-amber-600 ring-1 ring-amber-400/30'
-                    : 'border-border hover:border-gray-300'
-                ]"
-              >
-                <div class="flex items-center justify-between">
-                  <span class="text-[10px] font-bold text-muted-foreground">Fase {{ i + 1 }}</span>
-                  <span :class="[
-                    'w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold shadow-xs',
-                    step.completed
-                      ? 'bg-emerald-700 text-white'
-                      : step.current
-                      ? 'bg-amber-700 text-white'
-                      : 'bg-muted dark:bg-slate-700 text-muted-foreground'
-                  ]">
-                    <span v-if="step.completed">✓</span>
-                    <span v-else-if="step.current" class="w-2 h-2 rounded-full bg-white" />
-                    <span v-else>{{ i + 1 }}</span>
-                  </span>
-                </div>
-                <div>
-                  <p class="text-xs font-bold text-foreground flex items-center gap-1">
-                    {{ step.label }}
-                    <span v-if="step.current" class="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
-                  </p>
-                  <p class="text-[10px] text-muted-foreground truncate">{{ step.desc }}</p>
-                </div>
-                <div class="flex items-center gap-1 text-[10px] text-primary font-semibold pt-1 border-t border-border/60">
-                  <Paperclip class="w-3 h-3" />
-                  <span>{{ step.attachments.length }} Berkas</span>
-                </div>
-              </div>
-
-              <!-- Connecting Line between steps (tampil di semua ukuran layar yang mendukung flex scroll) -->
-              <div
-                v-if="i < stepperStages.length - 1"
-                class="w-4 sm:w-6 h-0.5 shrink-0 bg-gray-300 dark:bg-slate-600"
-              />
-            </template>
-          </div>
-          </div>
-        </div>
+        <PhaseStepper :phases="phases" :log="ticket.phase_log" :current="ticket.phase?.id ?? null" :outcome="ticket.outcome" selectable @select="id => selectedStepIndex = phases.findIndex(p => p.id === id)" />
 
         <!-- Active Step Detail Panel -->
         <div class="bg-surface p-4 rounded-lg border border-border space-y-3">
@@ -156,10 +102,7 @@
             </div>
           </div>
 
-          <TicketTriagePanel v-if="store.currentUser && selectedStep" :ticket="ticket" :phase="selectedStep.phase" />
-
-          <!-- Attachments in this step (fase Ditriase tidak menampilkan lampiran/histori) -->
-          <div v-if="selectedStep?.phase !== 'Ditriase'" class="space-y-2">
+          <div class="space-y-2">
             <span class="text-[10px] font-bold text-muted-foreground uppercase">Lampiran / Bukti pada Fase Ini:</span>
             <div v-if="(stepperStages[selectedStepIndex]?.attachments?.length ?? 0) > 0" class="space-y-2">
               <template v-for="att in stepperStages[selectedStepIndex]?.attachments ?? []" :key="att.id">
@@ -262,7 +205,7 @@
           </Teleport>
 
           <!-- History Catatan / Worklog pada Tahap Ini -->
-          <div v-if="selectedStep?.phase !== 'Ditriase' && filteredWorklogs.length > 0" class="space-y-2 pt-2 border-t border-border">
+          <div v-if="filteredWorklogs.length > 0" class="space-y-2 pt-2 border-t border-border">
             <span class="text-[10px] font-bold text-muted-foreground uppercase">{{ noteWord }} & Histori pada Fase Ini:</span>
             <div class="space-y-3">
               <div
@@ -288,22 +231,7 @@
             </div>
           </div>
 
-          <!-- Fase Ditriase: tombol Mulai Dikerjakan di posisi yang sama dengan Kirim catatan -->
-          <div v-if="showStartWork" class="pt-3 border-t border-border space-y-2">
-            <button
-              type="button"
-              :disabled="starting || !canStart"
-              @click="handleStartWork"
-              class="w-full px-4 py-2.5 bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold rounded-lg shadow-md transition-all flex items-center justify-center gap-1.5"
-            >
-              <Play class="w-4 h-4" />
-              <span>{{ starting ? 'Memproses...' : 'Mulai Dikerjakan' }}</span>
-            </button>
-            <p v-if="!canStart" class="text-[11px] text-muted-foreground text-center">{{ startHint }}</p>
-          </div>
-
-          <!-- Progress/catatan: hanya di fase aktif; fase Ditriase memakai Diskusi Tiket. Tombol kirim muncul bila editor berisi. -->
-          <div v-if="isITRole(store.currentUser?.role) && selectedStep?.current && selectedStep.phase !== 'Ditriase'" class="pt-3 border-t border-border space-y-2">
+          <div v-if="isITRole(store.currentUser?.role) && selectedStep?.visited && !selectedStep.is_initial && !ticket.phase?.is_initial" class="pt-3 border-t border-border space-y-2">
             <label class="block text-[11px] font-bold text-foreground">{{ noteWord }}:</label>
             <RichTextEditor
               v-model="stageNotes"
@@ -322,8 +250,6 @@
             </button>
           </div>
 
-          <!-- Eksekusi (diisi PM): paling bawah di fase Dikerjakan -->
-          <TicketExecutionForm v-if="showExecution" :ticket="ticket" />
         </div>
       </div>
     </div>
@@ -468,13 +394,11 @@
 
 <script setup lang="ts">
 import { isITRole } from '~/utils/roles';
-import { PHASES, needsDutyConfirm, type Phase } from '~/utils/ticketSpec';
-import { useAuthStore } from '~/stores/auth';
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useAppStore } from '~/stores/app';
 import { apiFetch } from '~/services/api';
 import { ArrowLeft, CheckCircle2, Paperclip, Clock, ExternalLinkIcon, User, X, Download, Image as ImageIcon, FileText, File, Send, Lock, Play } from 'lucide-vue-next';
-import type { TicketStatus, TicketComment, TicketInternalNote, PendingAttachment } from '~/types';
+import type { TicketComment, TicketInternalNote, PendingAttachment } from '~/types';
 import PriorityBadge from '~/components/common/PriorityBadge.vue';
 import { isImage, isPdf, getFileExtLabel } from '~/utils/fileHelpers';
 import { formatRequesterIdentity } from '~/utils/identity';
@@ -484,10 +408,9 @@ import RichTextEditor from '~/components/common/RichTextEditor.vue';
 import { toSafeHtml, isRichTextEmpty } from '~/utils/richText';
 import { SOLUTION_TYPES, labelOf } from '~/utils/ticketSpec';
 import TicketTriagePanel from '~/components/features/Triage/TicketTriagePanel.vue';
-import TicketExecutionForm from '~/components/features/Triage/TicketExecutionForm.vue';
+import PhaseStepper from '~/components/common/PhaseStepper.vue';
 
 const store = useAppStore();
-const auth = useAuthStore();
 const { showError } = useModal();
 const { toast } = useToast();
 const isOpen = computed(() => store.activeView === 'ticket-detail');
@@ -503,7 +426,7 @@ const requesterIdentityLabel = computed(() => {
     department: t.requestedByDept || t.created_by_dept,
   }, 'User');
 });
-const isCompleted = computed(() => ticket.value?.status === 'SELESAI');
+const isCompleted = computed(() => ticket.value?.phase?.is_final);
 // Pelaksana utama (assignedTo) lebih dulu, lalu member pendukung tanpa duplikat.
 const headerWorkers = computed(() => {
   const t = ticket.value;
@@ -513,36 +436,14 @@ const headerWorkers = computed(() => {
 });
 
 const selectedStepIndex = ref(0);
-const activeStepEl = ref<HTMLElement | null>(null);
 const stageNotes = ref('');
 const stageFiles = ref<PendingAttachment[]>([]);
 const commentFiles = ref<PendingAttachment[]>([]);
 const previewImage = ref<{ url: string; name: string } | null>(null);
 
-// Tahap log/berkas = fase tiket saat ini (sama dengan activityStagesFor di server).
-const stageKey = computed(() => ticket.value?.status_phase ?? 'Baru');
+const stageKey = computed(() => selectedStep.value?.phase ?? '');
 const selectedStep = computed(() => stepperStages.value[selectedStepIndex.value]);
-// Di fase Dikerjakan catatan disebut Progress; Dikerjakan tidak bisa langsung Selesai (lewat Menunggu Pemohon).
-const noteWord = computed(() => (selectedStep.value?.phase === 'Dikerjakan' ? 'Progress' : 'Catatan'));
-const showExecution = computed(() => isITRole(store.currentUser?.role) && selectedStep.value?.phase === 'Dikerjakan' && !!selectedStep.value.current && ticket.value?.status !== 'SELESAI');
-
-// Mulai Dikerjakan (fase Ditriase): triase harus terisi dulu; Insiden P1/P2 juga butuh konfirmasi Duty Engineer.
-const starting = ref(false);
-const showStartWork = computed(() => auth.canTriage && selectedStep.value?.phase === 'Ditriase' && selectedStep.value.current && ticket.value?.status === 'DRAFT');
-const canStart = computed(() => !!ticket.value?.ticket_type && (!needsDutyConfirm(ticket.value.ticket_type, ticket.value.priority) || !!ticket.value.duty_confirmed_at));
-const startHint = computed(() => (!ticket.value?.ticket_type ? 'Isi triase (Jenis Tiket) dulu.' : 'Menunggu konfirmasi Duty Engineer.'));
-const handleStartWork = async () => {
-  if (!ticket.value || !canStart.value) return;
-  starting.value = true;
-  try {
-    await store.completeStage(ticket.value.id, 'START_WORK');
-    toast('Tiket mulai dikerjakan.', 'success');
-  } catch (e: any) {
-    showError('Gagal Memulai Pekerjaan', e?.data?.statusMessage || e?.message || 'Terjadi kesalahan.');
-  } finally {
-    starting.value = false;
-  }
-};
+const noteWord = 'Catatan';
 
 const openPreview = (att: { file_path?: string | null; file_name: string }) => {
   if (att.file_path) {
@@ -563,47 +464,28 @@ const handleSaveNote = async () => {
 };
 
 // Tahap log/berkas disimpan sebagai nama fase, jadi tiap fase hanya menampilkan miliknya.
-const inPhase = (stage: string | null | undefined, phase: Phase) => stage === phase;
-
-const PHASE_DESC: Record<Phase, string> = {
-  Baru: 'Tiket dibuat pemohon',
-  Diakui: 'Diakui tim IT',
-  Ditriase: 'PM mengisi triase',
-  Dikerjakan: 'Pengerjaan & worklog IT',
-  'Menunggu Pemohon': 'Menunggu jawaban pemohon',
-  Selesai: 'Hasil akhir tiket',
-};
+const inPhase = (stage: string | null | undefined, phase: string) => stage === phase;
+const phases = computed(() => store.phasesOf(ticket.value?.category_id));
 
 const stepperStages = computed(() => {
   const t = ticket.value;
   if (!t) return [];
-  const cur = PHASES.indexOf((t.status_phase ?? 'Baru') as Phase);
   const atts = t.attachments || [];
-  const requester = formatRequesterIdentity({ name: t.created_by_name, company: t.created_by_company, division: t.created_by_division, department: t.created_by_dept }, 'User');
-  const actor: Record<Phase, string> = {
-    Baru: t.created_by_admin_name && t.created_by_admin_id !== t.requestedBy ? `Dibuat oleh Admin: ${t.created_by_admin_name} atas nama ${requester}` : `Dibuat oleh: ${requester}`,
-    Diakui: t.acknowledged_at ? `Diakui pada: ${new Date(t.acknowledged_at).toLocaleString()}` : 'Belum diakui',
-    Ditriase: t.triaged_at ? `Triase dimulai: ${new Date(t.triaged_at).toLocaleString()}` : 'Triase belum dimulai',
-    Dikerjakan: `Pelaksana: ${t.assignedToName || 'Belum ditugaskan'}. ${t.worklogs?.length || 0} aktivitas tercatat`,
-    'Menunggu Pemohon': t.waiting_started_at ? `Menunggu sejak: ${new Date(t.waiting_started_at).toLocaleString()}` : 'Tidak menunggu pemohon',
-    Selesai: t.completed_at ? `Selesai pada: ${new Date(t.completed_at).toLocaleString()}` : 'Belum selesai',
-  };
-  return PHASES.map((phase, i) => ({
-    phase,
-    label: phase === 'Selesai' && i === cur ? (t.status_label || phase) : phase,
-    desc: PHASE_DESC[phase],
-    completed: i < cur,
-    current: i === cur,
-    actorInfo: actor[phase],
-    attachments: atts.filter(a => inPhase(a.stage as string, phase)),
+  return phases.value.map(phase => ({
+    ...phase,
+    phase: phase.name,
+    label: phase.name,
+    visited: phase.id === t.phase?.id || t.phase_log.some(log => log.phase_id === phase.id),
+    current: phase.id === t.phase?.id,
+    actorInfo: t.phase_log.filter(log => log.phase_id === phase.id).map(log => `${log.entered_at} – ${log.left_at || 'sekarang'}`).join('; ') || 'Belum dikunjungi',
+    attachments: atts.filter(a => inPhase(a.stage, phase.name)),
   }));
 });
 
 // Pilih fase aktif saat tiket dibuka atau fasenya berubah (setelah Akui, Mulai Triase, dst).
-watch(() => [ticket.value?.id, ticket.value?.status_phase], () => {
-  const i = PHASES.indexOf((ticket.value?.status_phase ?? 'Baru') as Phase);
+watch(() => [ticket.value?.id, ticket.value?.phase?.id, phases.value.length], () => {
+  const i = phases.value.findIndex(p => p.id === ticket.value?.phase?.id);
   selectedStepIndex.value = i < 0 ? 0 : i;
-  nextTick(() => activeStepEl.value?.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' }));
 }, { immediate: true });
 
 const filteredWorklogs = computed(() => {

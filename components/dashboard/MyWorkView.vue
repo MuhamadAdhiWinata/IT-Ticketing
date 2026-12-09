@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-5">
+  <div class="min-w-0 space-y-5">
     <!-- Header -->
     <div class="bg-surface rounded-lg border border-border p-4 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="space-y-1">
@@ -16,9 +16,9 @@
       </div>
 
       <!-- KPI -->
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <div class="px-3 py-2 bg-primary/5 border border-primary/15 rounded-lg text-center">
-          <span class="text-[10px] text-primary font-bold block">Dikerjakan</span>
+          <span class="text-[10px] text-primary font-bold block">Berjalan</span>
           <span class="text-base font-bold text-primary font-mono">{{ activeCount }}</span>
         </div>
         <div class="px-3 py-2 bg-warning/5 border border-warning/15 rounded-lg text-center">
@@ -26,11 +26,11 @@
           <span class="text-base font-bold text-warning font-mono">{{ delegatedCount }}</span>
         </div>
         <div class="px-3 py-2 bg-success/5 border border-success/15 rounded-lg text-center">
-          <span class="text-[10px] text-success font-bold block">Selesai</span>
+          <span class="text-[10px] text-success font-bold block">Akhir</span>
           <span class="text-base font-bold text-success font-mono">{{ completedCount }}</span>
         </div>
         <div class="px-3 py-2 bg-muted border border-border rounded-lg text-center">
-          <span class="text-[10px] text-muted-foreground font-bold block">Baru - Ditriase</span>
+          <span class="text-[10px] text-muted-foreground font-bold block">Awal</span>
           <span class="text-base font-bold text-muted-foreground font-mono">{{ draftCount }}</span>
         </div>
       </div>
@@ -38,20 +38,21 @@
 
     <!-- Filters -->
     <div class="bg-surface rounded-lg border border-border p-3 shadow-xs">
-      <div class="flex overflow-x-auto no-scrollbar items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
         <button
-          v-for="st in ['ALL', ...STATUS_FILTERS]"
-          :key="st"
+          v-for="st in [{ value: 'ALL', label: 'Semua Status' }, ...STATE_FILTERS]"
+          :key="st.value"
           type="button"
-          @click="statusFilter = st"
+          @click="statusFilter = st.value"
+          :aria-pressed="statusFilter === st.value"
           :class="[
-            'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
-            statusFilter === st
+            'px-3 py-1.5 min-h-11 rounded-lg text-xs font-semibold transition-all shrink-0',
+            statusFilter === st.value
               ? 'bg-primary text-primary-foreground shadow-xs'
               : 'bg-muted text-muted-foreground hover:bg-border/50'
           ]"
         >
-          {{ st === 'ALL' ? 'Semua Status' : st }}
+          {{ st.label }}
         </button>
       </div>
     </div>
@@ -80,7 +81,7 @@
             <span class="block truncate text-foreground/80 font-semibold">{{ t.requestedByName }}</span>
             <span class="block truncate text-[10px]">{{ orgLabel(t) || '-' }}</span>
           </div>
-          <UiStatusBadge :status="t.status" :label="t.status_label" size="xs" />
+          <UiStatusBadge :phase="t.phase" :label="t.status_label" size="xs" />
         </div>
       </div>
     </div>
@@ -95,7 +96,7 @@ import { ref, computed } from 'vue';
 import { Briefcase } from 'lucide-vue-next';
 import type { AppUser, Ticket } from '~/types';
 import { formatOrgLabel } from '~/utils/identity';
-import { STATUS_FILTERS, matchesStatusFilter } from '~/utils/ticketSpec';
+import { STATE_FILTERS, matchesStateFilter } from '~/utils/ticketSpec';
 
 function orgLabel(t: Ticket) {
   return formatOrgLabel({
@@ -124,12 +125,11 @@ const myAssignedTickets = computed(() => {
 });
 
 const filteredTickets = computed(() => {
-  return myAssignedTickets.value.filter(t => matchesStatusFilter(t, statusFilter.value));
+  return myAssignedTickets.value.filter(t => matchesStateFilter(t, statusFilter.value));
 });
 
-const countPhase = (phase: string) => myAssignedTickets.value.filter(t => t.status_phase === phase).length;
-const activeCount = computed(() => countPhase('Dikerjakan'));
-const delegatedCount = computed(() => countPhase('Menunggu Pemohon'));
-const completedCount = computed(() => countPhase('Selesai'));
-const draftCount = computed(() => ['Baru', 'Diakui', 'Ditriase'].reduce((n, p) => n + countPhase(p), 0));
+const activeCount = computed(() => myAssignedTickets.value.filter(t => matchesStateFilter(t, 'BERJALAN')).length);
+const delegatedCount = computed(() => myAssignedTickets.value.filter(t => t.phase?.pauses_sla).length);
+const completedCount = computed(() => myAssignedTickets.value.filter(t => t.phase?.is_final).length);
+const draftCount = computed(() => myAssignedTickets.value.filter(t => t.phase?.is_initial).length);
 </script>

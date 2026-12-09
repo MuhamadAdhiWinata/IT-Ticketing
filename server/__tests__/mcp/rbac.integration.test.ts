@@ -4,13 +4,15 @@ import { db } from '~/server/database/client';
 import { rolePermissions, roles } from '~/server/database/schema';
 import { listRbac, loadRbac, seedRbac } from '~/server/services/rbac';
 import { acknowledgeTicket, startTriage } from '~/server/services/ticketing/triage';
-import { CLAIM, menuAllowed, roleHas } from '~/utils/permissions';
+import { CLAIM, DEFAULT_ROLES, menuAllowed, roleHas } from '~/utils/permissions';
 import { isITRole } from '~/utils/roles';
 import { ADMIN, IT_A, PM, closeAll, seedTicket, seedUsers } from './helpers';
 
 beforeAll(async () => { await seedUsers(); await seedRbac(); await loadRbac(); });
 afterAll(async () => {
   await db.delete(roles).where(eq(roles.id, 'T_ROLE'));
+  await db.delete(rolePermissions).where(eq(rolePermissions.roleId, 'PM'));
+  await db.insert(rolePermissions).values(DEFAULT_ROLES.find(r => r.id === 'PM')!.claims.map(permissionKey => ({ roleId: 'PM', permissionKey })));
   await seedRbac();
   await loadRbac();
   await closeAll();
@@ -27,7 +29,7 @@ describe('RBAC dinamis', () => {
   });
 
   it('mengubah klaim di DB langsung mengubah hak akses server', async () => {
-    const id = await seedTicket({ status: 'DRAFT' });
+    const id = await seedTicket({ phase: 'Baru', category: 'IT Programmer' });
     await acknowledgeTicket(PM, { ticketId: id });
     await db.delete(rolePermissions).where(eq(rolePermissions.roleId, 'PM'));
     await loadRbac();
@@ -55,8 +57,9 @@ describe('PM dan Administrator terpisah', () => {
     expect(roleHas('PM', CLAIM.TRIAGE)).toBe(true);
   });
   it('admin tidak bisa akui, triase, atau mulai dikerjakan', async () => {
-    const id = await seedTicket({ status: 'DRAFT' });
+    const id = await seedTicket({ phase: 'Baru' });
     await expect(acknowledgeTicket(ADMIN, { ticketId: id })).rejects.toMatchObject({ statusCode: 403 });
-    await expect(startTriage(ADMIN, { ticketId: id })).rejects.toMatchObject({ statusCode: 403 });
+    const triage = await seedTicket({ phase: 'Diakui', category: 'IT Programmer' });
+    await expect(startTriage(ADMIN, { ticketId: triage })).rejects.toMatchObject({ statusCode: 403 });
   });
 });

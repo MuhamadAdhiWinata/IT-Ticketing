@@ -1,9 +1,20 @@
 import { isITRole } from '~/utils/roles';
-import { eq, and, desc } from 'drizzle-orm';
+import { desc } from 'drizzle-orm';
+import { z } from 'zod';
 import { db } from '~/server/database/client';
-import { files, tickets } from '~/server/database/schema';
+import { files } from '~/server/database/schema';
 import { successResponse } from '~/server/utils/response';
-import { getCurrentUser, getCurrentUserId } from '~/server/utils/user-context';
+import { getCurrentUser } from '~/server/utils/user-context';
+import { attachmentStage } from '~/server/services/ticketing/attachments';
+import { inTx, lockTicket, newId, nowTs, parse, toActor, VISIBILITIES } from '~/server/services/ticketing/common';
+
+const MetadataSchema = z.object({
+  stage: z.string().trim().min(1).max(50).optional(),
+  visibility: z.enum(VISIBILITIES).default('USER_VISIBLE'),
+  file_name: z.string().trim().min(1).max(255),
+  file_size: z.string().max(50).nullish(),
+  file_path: z.string().max(500).nullish(),
+});
 
 export default defineEventHandler(async (event) => {
   const method = event.method;
@@ -55,34 +66,17 @@ export default defineEventHandler(async (event) => {
   }
 
   const user = getCurrentUser(event);
-  const userId = getCurrentUserId(event);
   if (!user) throw createError({ statusCode: 401, statusMessage: 'Unauthorized' });
-  if (!isITRole(user.role, user.dutyActive)) {
-    throw createError({ statusCode: 403, statusMessage: 'Forbidden' });
-  }
-
-  const body = await readBody(event);
-  const existing = await db.query.tickets.findFirst({
-    where: (t, { eq: e }) => e(t.id, id),
+  const body = parse(MetadataSchema, await readBody(event));
+  await inTx(undefined, async tx => {
+    const ticket = await lockTicket(tx, id);
+    const stage = await attachmentStage(toActor(user), ticket, body.stage, body.visibility, true);
+    await tx.insert(files).values({
+      id: newId('ATT'), ticketId: id, stage, visibility: body.visibility,
+      fileName: body.file_name, fileSize: body.file_size, filePath: body.file_path,
+      uploadedBy: user.id, uploadedAt: nowTs(),
+    });
   });
-  if (!existing) {
-    throw createError({ statusCode: 404, statusMessage: 'Ticket not found' });
-  }
-
-  const ts = new Date().toISOString().replace('T', ' ').replace('Z', '').slice(0, 19);
-  const attachId = `ATT-${Date.now()}`;
-
-  await db.insert(files).values({
-    id: attachId,
-    ticketId: id,
-    stage: body.stage || 'Baru',
-    visibility: body.visibility || 'USER_VISIBLE',
-    fileName: body.file_name || '',
-    fileSize: body.file_size || '',
-    filePath: body.file_path || null,
-    uploadedBy: userId,
-    uploadedAt: ts,
-  }).execute();
 
   const { getTicketById } = await import('~/server/utils/tickets');
   const result = await getTicketById(id);

@@ -1,7 +1,11 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { db } from '~/server/database/client';
-import { tickets, users, worklogs, ticketMembers } from '~/server/database/schema';
+import { tickets, users, worklogs, ticketMembers, ticketPhaseLog } from '~/server/database/schema';
+import { seedLayanan, seedPhaseHistory } from '~/server/services/layanan-seed';
+import { LAYANAN_PRESETS } from '~/utils/phaseSpec';
+import { getTicketById } from '~/server/utils/tickets';
+import { newId } from '~/server/services/ticketing/common';
 import { buildMcpServer } from '~/server/mcp/server';
 import type { Actor } from '~/server/services/ticketing/common';
 
@@ -23,17 +27,28 @@ export async function seedUsers() {
 
 let seq = 0;
 export async function seedTicket(opts: {
-  status?: string; ticketType?: string; requester?: Actor; assignedTo?: string | null; priority?: string; activities?: string[]; members?: string[]; acknowledged?: boolean; triaged?: boolean;
+  phase?: string; category?: string; ticketType?: string; requester?: Actor; assignedTo?: string | null; priority?: string; activities?: string[]; members?: string[];
 } = {}) {
   const id = `TCK-T-${Date.now()}-${++seq}`;
   const requester = opts.requester ?? REQ;
   const ts = '2026-10-01 08:00:00';
-  await db.insert(tickets).values({
-    id, title: `Test ${id}`, description: 'desc', category: 'Support IT', location: 'Lantai 1',
-    priority: opts.priority ?? 'MEDIUM', ticketType: opts.ticketType ?? null, status: opts.status ?? 'PROCESS',
+  const ids = await seedLayanan();
+  const row = {
+    id, title: `Test ${id}`, description: 'desc', category: opts.category ?? 'Support IT', location: 'Lantai 1',
+    priority: opts.priority ?? 'MEDIUM', ticketType: opts.ticketType ?? null,
     createdBy: requester.id, createdByDept: 'Test', requestedBy: requester.id, requestedByDept: 'Test',
     assignedTo: opts.assignedTo ?? null, createdAt: ts,
-    acknowledgedAt: opts.acknowledged || opts.triaged ? ts : null, triagedAt: opts.triaged ? ts : null, ticketNumber: `TIKSP-${seq}`,
+    ticketNumber: `TIKSP-${seq}`,
+  };
+  const name = opts.phase ?? 'Dikerjakan';
+  const preset = LAYANAN_PRESETS.find(p => p.name === row.category)!;
+  const visits: [string, string][] = preset.phases.slice(0, preset.phases.findIndex(p => p.name === name) + 1).map(p => [p.name, ts]);
+  const { categoryId, phaseId, logs } = seedPhaseHistory(row.id, row.category, visits, ids);
+  const outcome = name === 'Selesai' ? 'Selesai' : null;
+  await db.transaction(async tx => {
+    const { category, ...data } = row;
+    await tx.insert(tickets).values({ ...data, categoryId, phaseId, outcome });
+    await tx.insert(ticketPhaseLog).values(logs.map(log => ({ ...log, id: newId('TPL') })));
   });
   let i = 0;
   for (const description of opts.activities ?? []) {
@@ -49,6 +64,8 @@ export async function seedTicket(opts: {
   }
   return id;
 }
+
+export const detail = async (id: string) => (await getTicketById(id))!;
 
 export interface ToolResult<T = any> { isError: boolean; data: T }
 

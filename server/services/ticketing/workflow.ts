@@ -2,17 +2,18 @@ import { z } from 'zod';
 import { eq, count } from 'drizzle-orm';
 import { tickets, worklogs, auditLogs, vendors, files as filesTbl } from '~/server/database/schema';
 import { createNotification } from '~/server/utils/notifications';
-import { getValidTransitions, isValidTransition } from '~/server/utils/ticket-lifecycle';
+import { assertCan, enterPhase, finalPhase, getPhases, lastWorkPhase, nextPhase, phaseOf } from '~/server/services/phases';
 import {
   type Actor, type DbExec, type UploadInput,
   fail, hm, inTx, lockTicket, newId, nowTs, parse, requireIT, ticketSummary, withFileCleanup,
 } from './common';
 import { insertAttachments } from './attachments';
-import { PHASES, SOLUTION_TYPES, derivePhase, deriveStatusLabel, needsDutyConfirm, values, type Phase } from '~/utils/ticketSpec';
-import { canTriageRole } from '~/utils/roles';
+import { SOLUTION_TYPES, needsDutyConfirm, values } from '~/utils/ticketSpec';
+import type { PhaseDef } from '~/types';
 import { requireSolution, submitPatch } from './triage';
+import { isDelegated } from './permissions';
 
-export const STATUSES = ['DRAFT', 'PROCESS', 'DELEGASI', 'SELESAI'] as const;
+export const TICKET_ACTIONS = ['NEXT_PHASE', 'FINISH', 'REOPEN', 'DELEGATE', 'RETURN_DELEGATION'] as const;
 
 const DelegationSchema = z.object({
   type: z.enum(['DELEGASI_VENDOR', 'DELEGASI_TEKNISI']),
@@ -43,82 +44,86 @@ const SolutionSchema = z.object({
   if (!d.tech_debt_url) ctx.addIssue({ code: 'custom', message: 'tech_debt_url wajib untuk solusi SEMENTARA', path: ['tech_debt_url'] });
 });
 
-const TransitionSchema = z.object({
+const ActionSchema = z.object({
   ticketId: z.string().min(1),
-  to: z.enum(STATUSES),
+  fromPhase: z.string().min(1),
+  action: z.enum(TICKET_ACTIONS),
   notes: z.string().trim().max(20000).optional(),
   delegation: DelegationSchema.optional(),
   solution: SolutionSchema.optional(),
 });
 
-// Transisi -> tahap UI (stages/complete). Transisi lain (kanban) hanya mengubah status.
-const STAGE_BY_TRANSITION: Record<string, 'START_WORK' | 'IN_PROGRESS' | 'DELEGATION'> = {
-  'DRAFT>PROCESS': 'START_WORK',
-  'PROCESS>SELESAI': 'IN_PROGRESS',
-  'PROCESS>DELEGASI': 'DELEGATION',
-};
-
-// Tahap (fase) tempat log dan berkas dari transisi itu dicatat.
-const PHASE_BY_STAGE: Record<'START_WORK' | 'IN_PROGRESS' | 'DELEGATION', Phase> = {
-  START_WORK: 'Ditriase',
-  IN_PROGRESS: 'Dikerjakan',
-  DELEGATION: 'Dikerjakan',
-};
-
-function rejectTransition(from: string, to: string): never {
-  const allowed = getValidTransitions(from);
-  fail(409, `Cannot transition from ${from} to ${to}. Transisi yang diizinkan dari ${from}: ${allowed.join(', ') || '(tidak ada)'}`, {
-    current_status: from,
-    allowed_transitions: allowed,
+async function advanceIn(tx: DbExec, actor: Actor, t: typeof tickets.$inferSelect, to: PhaseDef, fileCount = 0, finish = false) {
+  const from = await phaseOf(t) ?? fail(409, 'Tiket belum punya fase');
+  if (from.isFinal) fail(409, 'Fase final: gunakan REOPEN');
+  const next = await nextPhase(from.id);
+  if (!finish && next?.id !== to.id) fail(409, 'Hanya boleh lanjut ke fase berikutnya', {
+    current_phase: from.name, allowed_actions: next ? ['NEXT_PHASE'] : [],
   });
+  if (from.isInitial) await assertCan(actor, t, 'ACKNOWLEDGE', tx);
+  if (to.isFinal) await assertCan(actor, t, 'FINISH', tx);
+  const ts = nowTs();
+  const patch: Partial<typeof tickets.$inferInsert> = {};
+  if (to.actions.some(a => a.key === 'EXECUTION_FORM')) {
+    if (t.priority === 'CRITICAL' && !fileCount) {
+      const [row] = await tx.select({ cnt: count() }).from(filesTbl).where(eq(filesTbl.ticketId, t.id));
+      if (!row?.cnt) fail(400, 'Tiket CRITICAL membutuhkan minimal 1 lampiran dokumen pendukung sebelum diproses');
+    }
+    if (needsDutyConfirm(t.ticketType, t.priority) && !t.dutyConfirmedAt) fail(400, 'Insiden P1/P2 wajib dikonfirmasi Duty Engineer sebelum diproses');
+    Object.assign(patch, { processStartedAt: t.processStartedAt || ts, issuedAt: t.issuedAt || ts });
+  }
+  if (to.actions.some(a => a.key === 'REQUESTER_REVIEW')) {
+    requireSolution(t);
+    Object.assign(patch, submitPatch(actor, ts));
+  }
+  if (to.isFinal) {
+    if (from.actions.some(a => a.key === 'REQUESTER_REVIEW') && !t.verifiedAt) fail(409, 'Pengecekan pemohon belum lolos; tunggu pemohon atau lewati pengecekan');
+    if (t.solutionType === 'SEMENTARA' && !t.techDebtUrl) fail(400, 'Solusi SEMENTARA wajib punya tautan Utang Teknis');
+    Object.assign(patch, { closedAt: null, transferTarget: null });
+  }
+  if (Object.keys(patch).length) await tx.update(tickets).set(patch).where(eq(tickets.id, t.id));
+  await enterPhase(tx, t, to.id, actor.id, to.isFinal ? { outcome: 'Selesai' } : {});
 }
 
-export async function transitionStatus(
+export async function runTicketAction(
   actor: Actor,
-  input: z.input<typeof TransitionSchema> & { files?: UploadInput[] },
+  input: z.input<typeof ActionSchema> & { files?: UploadInput[] },
   exec?: DbExec,
 ) {
   requireIT(actor);
-  const v = parse(TransitionSchema, input);
+  const v = parse(ActionSchema, input);
   const files = input.files ?? [];
 
   return withFileCleanup(track => inTx(exec, async (tx) => {
     const t = await lockTicket(tx, v.ticketId);
-    if (t.status === 'SELESAI' && v.to === 'PROCESS') return reopenIn(tx, actor, t);
-    if (!isValidTransition(t.status, v.to)) rejectTransition(t.status, v.to);
-
-    const stageKey = STAGE_BY_TRANSITION[`${t.status}>${v.to}`];
-    if (v.to === 'DELEGASI' && !v.delegation) fail(400, 'delegation: wajib untuk transisi ke DELEGASI');
-    if (v.to !== 'DELEGASI' && v.delegation) fail(400, 'delegation: hanya untuk transisi ke DELEGASI');
-    if (v.solution && v.to !== 'SELESAI') fail(400, 'solution: hanya untuk transisi ke SELESAI');
+    const phase = await phaseOf(t) ?? fail(409, 'Tiket belum punya fase');
+    if (t.phaseId !== v.fromPhase) fail(409, `Fase tiket sudah berubah; fase sekarang "${phase.name}". Muat ulang tiket sebelum menjalankan aksi.`, { phase_id: t.phaseId, current_phase: phase.name });
+    if (isDelegated(t) && (v.action === 'NEXT_PHASE' || v.action === 'DELEGATE' || (v.action === 'FINISH' && !phase.isFinal))) fail(409, 'Kembalikan delegasi dulu');
+    if (phase.isInitial && (v.notes || files.length)) fail(409, 'Aktivitas dan lampiran proses belum tersedia di fase awal');
+    if (v.action === 'DELEGATE' && !v.delegation) fail(400, 'delegation: wajib untuk DELEGATE');
+    if (v.action !== 'DELEGATE' && v.delegation) fail(400, 'delegation: hanya untuk DELEGATE');
+    if (v.solution && v.action !== 'FINISH') fail(400, 'solution: hanya untuk FINISH');
 
     const ts = nowTs();
-    const patch: Partial<typeof tickets.$inferInsert> = { status: v.to };
-    if (stageKey === 'START_WORK') {
-      if (!canTriageRole(actor.role, actor.dutyActive)) fail(403, 'Forbidden: Mulai Dikerjakan (fase Baru sampai Ditriase) hanya untuk PM');
-      if (t.priority === 'CRITICAL' && files.length === 0) {
-        const [row] = await tx.select({ cnt: count() }).from(filesTbl).where(eq(filesTbl.ticketId, t.id));
-        if (!row?.cnt) fail(400, 'Tiket CRITICAL membutuhkan minimal 1 lampiran dokumen pendukung sebelum diproses');
-      }
-      if (needsDutyConfirm(t.ticketType, t.priority) && !t.dutyConfirmedAt) {
-        fail(400, 'Insiden P1/P2 wajib dikonfirmasi Duty Engineer sebelum diproses');
-      }
-      patch.processStartedAt = t.processStartedAt || ts;
-      patch.issuedAt = t.issuedAt || ts;
-    } else if (stageKey === 'IN_PROGRESS') {
-      if (t.waitingStartedAt && !t.waitingEndedAt) {
-        if (!t.verifiedAt) fail(409, 'Pengecekan pemohon belum lolos; tunggu pemohon atau PM klik Lewati Pengecekan');
-        patch.waitingEndedAt = ts;
-      }
-      patch.completedAt = ts;
-      patch.firstCompletedAt = t.firstCompletedAt || ts;
+    const patch: Partial<typeof tickets.$inferInsert> = {};
+    let destination: PhaseDef | null = null;
+    if (v.action === 'REOPEN') {
+      await reopenIn(tx, actor, t);
+    } else if (v.action === 'FINISH') {
+      await assertCan(actor, t, 'FINISH', tx);
+      if (phase.isFinal) {
+        patch.closedAt = t.closedAt || ts;
+        if (t.outcome !== 'Dialihkan') patch.outcome = 'Ditutup';
+      } else destination = await finalPhase(phase.categoryId);
       if (v.solution) {
         patch.solutionType = v.solution.type;
         patch.resolutionSummary = v.solution.summary;
         if (v.solution.odoo_task_url) patch.odooTaskUrl = v.solution.odoo_task_url;
         patch.techDebtUrl = v.solution.tech_debt_url ?? null;
       }
-    } else if (stageKey === 'DELEGATION' && v.delegation) {
+    } else if (v.action === 'DELEGATE' && v.delegation) {
+      if (phase.isFinal) fail(409, 'Delegasi tidak tersedia di fase final');
+      await assertCan(actor, t, 'DELEGATE', tx);
       const d = v.delegation;
       let vendorName = d.vendor_name;
       if (d.vendor_id) {
@@ -135,31 +140,39 @@ export async function transitionStatus(
         referenceNo: d.reference_no ?? null,
         delegationNotes: d.notes ?? null,
         delegatedAt: ts,
+        returnedAt: null,
       });
-    } else if (t.status === 'DELEGASI' && v.to === 'PROCESS') {
+    } else if (v.action === 'RETURN_DELEGATION') {
+      if (!isDelegated(t)) fail(409, 'Tiket tidak sedang didelegasikan');
+      await assertCan(actor, t, 'DELEGATE', tx);
       patch.returnedAt = ts;
       if (v.notes) patch.returnedNotes = v.notes;
-    }
-    await tx.update(tickets).set(patch).where(eq(tickets.id, v.ticketId));
+    } else if (v.action === 'NEXT_PHASE') {
+      destination = await nextPhase(phase.id);
+      if (phase.isFinal || !destination) fail(409, 'Fase berikutnya tidak tersedia');
+    } else fail(409, 'Transisi ini tidak tersedia; gunakan lanjut fase atau REOPEN');
+    if (Object.keys(patch).length) await tx.update(tickets).set(patch).where(eq(tickets.id, v.ticketId));
+    if (destination) await advanceIn(tx, actor, { ...t, ...patch } as typeof t, destination, files.length, v.action === 'FINISH');
 
-    await tx.insert(auditLogs).values({
+    if (v.action !== 'REOPEN') await tx.insert(auditLogs).values({
       id: newId('AUD'),
       ticketId: v.ticketId,
-      action: stageKey ? `TAHAP_${stageKey}_SELESAI` : 'STATUS_DIUBAH',
+      action: destination ? 'FASE_DIPINDAHKAN' : v.action,
       performedAt: ts,
       performedBy: actor.id,
       onDuty: actor.dutyActive ? 1 : 0,
-      detail: `${t.status} -> ${v.to}`,
+      detail: `${phase.name}: ${v.action}`,
       notes: v.notes || '',
     });
 
     let attachments: Awaited<ReturnType<typeof insertAttachments>> = [];
-    if (stageKey) {
+    if (v.notes || files.length) {
+      if (phase.isInitial) fail(409, 'Aktivitas dan lampiran proses belum tersedia di fase awal');
       if (v.notes) {
         await tx.insert(worklogs).values({
           id: newId('WL'),
           ticketId: v.ticketId,
-          stageKey: PHASE_BY_STAGE[stageKey],
+          stageKey: phase.name,
           workerId: actor.id,
           onDuty: actor.dutyActive ? 1 : 0,
           date: ts.slice(0, 10),
@@ -170,28 +183,32 @@ export async function transitionStatus(
           createdAt: ts,
         });
       }
-      attachments = await insertAttachments(tx, track, actor, v.ticketId, PHASE_BY_STAGE[stageKey], 'USER_VISIBLE', ts, files);
-    } else if (files.length > 0) {
-      fail(400, 'files: lampiran hanya didukung pada transisi DRAFT>PROCESS, PROCESS>SELESAI, PROCESS>DELEGASI');
+      attachments = await insertAttachments(tx, track, actor, v.ticketId, phase.name, 'USER_VISIBLE', ts, files);
     }
 
-    if (t.requestedBy !== actor.id) {
+    if (t.requestedBy !== actor.id && v.action !== 'REOPEN') {
       await createNotification({
         userId: t.requestedBy,
         ticketId: v.ticketId,
         type: 'ASSIGNED',
         title: 'Status Tiket Berubah',
-        message: `Tiket ${t.ticketNumber || t.id} berubah dari fase ${derivePhase(t)} menjadi ${deriveStatusLabel({ ...t, status: v.to })}`,
+        message: `Tiket ${t.ticketNumber || t.id} berubah dari fase ${phase.name} menjadi ${destination?.name ?? phase.name}`,
       }, tx);
     }
 
-    return { previous_status: t.status, ticket: await ticketSummary(tx, v.ticketId), attachments };
+    return { previous_phase: phase.name, ticket: await ticketSummary(tx, v.ticketId), attachments };
   }));
 }
 
 async function reopenIn(tx: DbExec, actor: Actor, t: typeof tickets.$inferSelect) {
-  if (t.status !== 'SELESAI') fail(409, 'Hanya tiket dengan status SELESAI yang dapat dibuka ulang', { current_status: t.status });
-  await tx.update(tickets).set({ status: 'PROCESS', completedAt: null, closedAt: null, transferTarget: null, reopenCount: t.reopenCount + 1 }).where(eq(tickets.id, t.id));
+  const phase = await assertCan(actor, t, 'REOPEN', tx);
+  if (!phase.isFinal) fail(409, 'Hanya tiket di fase final yang dapat dibuka ulang');
+  const target = await lastWorkPhase(phase.categoryId);
+  await tx.update(tickets).set({
+    closedAt: null, transferTarget: null, reopenCount: t.reopenCount + 1,
+    ...(target.pausesSla || target.actions.some(a => a.key === 'REQUESTER_REVIEW') ? submitPatch(actor, nowTs()) : {}),
+  }).where(eq(tickets.id, t.id));
+  await enterPhase(tx, t, target.id, actor.id, { outcome: null });
   await createNotification({
     userId: t.requestedBy,
     ticketId: t.id,
@@ -205,86 +222,32 @@ async function reopenIn(tx: DbExec, actor: Actor, t: typeof tickets.$inferSelect
     action: 'TIKET_DIBUKA_ULANG',
     performedAt: nowTs(),
     performedBy: actor.id,
-    detail: 'Tiket dibuka ulang dari SELESAI ke PROCESS oleh IT',
+    detail: `${phase.name} -> ${target.name}`,
   });
-  return { previous_status: 'SELESAI', ticket: await ticketSummary(tx, t.id), attachments: [] };
+  return { previous_phase: phase.name, ticket: await ticketSummary(tx, t.id), attachments: [] };
 }
 
 const MovePhaseSchema = z.object({
   ticketId: z.string().min(1),
-  to: z.enum(PHASES),
+  to: z.string().min(1),
   notes: z.string().trim().max(2000).optional(),
 });
-const EARLY_PHASES: Phase[] = ['Baru', 'Diakui', 'Ditriase'];
-
-// Pindah fase dari kanban: bebas maju atau mundur (kondisi lapangan dinamis), selalu tercatat di audit log.
-// Kolom penurun fase (acknowledged/triaged/waiting/completed) disesuaikan agar derivePhase() menghasilkan fase tujuan.
 export async function moveTicketPhase(actor: Actor, input: z.input<typeof MovePhaseSchema>, exec?: DbExec) {
   requireIT(actor);
   const v = parse(MovePhaseSchema, input);
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, v.ticketId);
-    const from = derivePhase(t);
-    if (from === v.to) fail(409, `Tiket sudah di fase ${v.to}`);
-    const early = EARLY_PHASES.includes(v.to);
-    if ((early || EARLY_PHASES.includes(from)) && !canTriageRole(actor.role, actor.dutyActive)) {
-      fail(403, 'Forbidden: perpindahan dari/ke fase Baru, Diakui, Ditriase hanya untuk PM');
-    }
-    const ts = nowTs();
-    const patch: Partial<typeof tickets.$inferInsert> = {};
-
-    if (v.to === 'Baru') Object.assign(patch, { acknowledgedAt: null, triagedAt: null });
-    else {
-      if (!t.acknowledgedAt) patch.acknowledgedAt = ts;
-      if (v.to === 'Diakui') patch.triagedAt = null;
-      else if (!t.triagedAt) patch.triagedAt = ts;
-    }
-
-    if (early) patch.status = 'DRAFT';
-    else if (v.to === 'Selesai') Object.assign(patch, { status: 'SELESAI', completedAt: ts, firstCompletedAt: t.firstCompletedAt || ts, closedAt: null, transferTarget: null });
-    else if (t.status === 'DRAFT' || t.status === 'SELESAI') patch.status = 'PROCESS';
-
-    // Masuk ke pekerjaan dari fase awal: syarat yang sama dengan Mulai Dikerjakan.
-    if (!early && t.status === 'DRAFT') {
-      if (!t.ticketType) fail(400, 'Isi triase (Jenis Tiket) dulu sebelum tiket dikerjakan');
-      if (needsDutyConfirm(t.ticketType, t.priority) && !t.dutyConfirmedAt) fail(400, 'Insiden P1/P2 wajib dikonfirmasi Duty Engineer sebelum diproses');
-      patch.processStartedAt = t.processStartedAt || ts;
-      patch.issuedAt = t.issuedAt || ts;
-    }
-    if (t.status === 'SELESAI' && v.to !== 'Selesai') {
-      Object.assign(patch, { completedAt: null, closedAt: null, transferTarget: null, reopenCount: t.reopenCount + 1 });
-    }
-
-    if (v.to === 'Menunggu Pemohon') {
-      requireSolution(t);
-      Object.assign(patch, submitPatch(actor, ts));
-    } else if (t.waitingStartedAt && !t.waitingEndedAt) {
-      if (v.to === 'Selesai' && !t.verifiedAt) fail(409, 'Pengecekan pemohon belum lolos; tunggu pemohon atau PM klik Lewati Pengecekan');
-      patch.waitingEndedAt = ts;
-    }
-
-    await tx.update(tickets).set(patch).where(eq(tickets.id, t.id));
-    await tx.insert(auditLogs).values({
-      id: newId('AUD'),
-      ticketId: t.id,
-      action: 'FASE_DIPINDAHKAN',
-      performedAt: ts,
-      performedBy: actor.id,
-      onDuty: actor.dutyActive ? 1 : 0,
-      detail: `${deriveStatusLabel(t)} -> ${v.to}`,
-      notes: v.notes ?? null,
-    });
-    if (t.requestedBy !== actor.id) {
-      await createNotification({
-        userId: t.requestedBy, ticketId: t.id, type: 'ASSIGNED', title: 'Status Tiket Berubah',
-        message: `Tiket ${t.ticketNumber || t.id} dipindahkan dari fase ${deriveStatusLabel(t)} ke ${v.to} oleh ${actor.name}`,
-      }, tx);
-    }
-    return { previous_phase: from, ticket: await ticketSummary(tx, t.id) };
+    const from = await phaseOf(t) ?? fail(409, 'Tiket belum punya fase');
+    const to = (await getPhases(from.categoryId)).find(p => p.id === v.to || p.name === v.to)
+      ?? fail(409, 'Fase tujuan tidak tersedia di divisi tiket');
+    if ((await nextPhase(from.id))?.id !== to.id) fail(409, 'Hanya boleh lanjut ke fase berikutnya');
+    return runTicketAction(actor, { ticketId: t.id, fromPhase: from.id, action: 'NEXT_PHASE', notes: v.notes }, tx);
   });
 }
 
 export async function reopenTicket(actor: Actor, input: { ticketId: string }, exec?: DbExec) {
-  requireIT(actor);
-  return inTx(exec, async (tx) => reopenIn(tx, actor, await lockTicket(tx, input.ticketId)));
+  return inTx(exec, async tx => {
+    const t = await lockTicket(tx, input.ticketId);
+    return runTicketAction(actor, { ...input, fromPhase: t.phaseId ?? '', action: 'REOPEN' }, tx);
+  });
 }

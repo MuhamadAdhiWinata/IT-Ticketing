@@ -3,13 +3,16 @@ import { eq } from 'drizzle-orm';
 import { tickets, auditLogs, files as filesTbl } from '~/server/database/schema';
 import { count } from 'drizzle-orm';
 import { createNotification } from '~/server/utils/notifications';
-import { canTriageRole, isDutyRole } from '~/utils/roles';
+import { isDutyRole } from '~/utils/roles';
+import { isDelegated } from './permissions';
 import { getTriageMaster } from '~/server/services/triage-master';
+import { assertCan, can, enterPhase, finalPhase, getPhases, nextPhase, pausePhase, phaseOf } from '~/server/services/phases';
 import {
   TICKET_TYPES, CATALOG_ITEMS, TRANSFER_TARGETS, BLOCKED_BY, SOLUTION_TYPES, P_TO_PRIORITY,
-  priorityFromMatrix, priorityToP, derivePhase, values,
+  priorityFromMatrix, priorityToP, values,
 } from '~/utils/ticketSpec';
-import { type Actor, type DbExec, fail, inTx, lockTicket, newId, nowTs, parse, requireIT, ticketSummary } from './common';
+import type { PhaseDef } from '~/types';
+import { type Actor, type DbExec, fail, inTx, lockTicket, newId, nowTs, parse, ticketSummary } from './common';
 
 const reasonText = z.string().trim().max(2000);
 const urlField = z.string().trim().max(500).refine(u => /^https?:\/\/\S+$/i.test(u), 'harus URL http(s)');
@@ -33,11 +36,12 @@ const ExecutionSchema = z.object({
   ticketId: z.string().min(1),
   blocked_by: z.enum(values(BLOCKED_BY)).nullable().optional(),
   odoo_task_url: urlField.nullable().optional(),
-  // Solusi Penyelesaian disimpan lebih dulu di form Eksekusi; wajib lengkap baru saat tiket diselesaikan (transitionStatus).
+  // Solusi boleh disimpan bertahap sebelum dikirim ke pemohon.
   solution_type: z.enum(values(SOLUTION_TYPES)).nullable().optional(),
   resolution_summary: z.string().trim().max(5000).nullable().optional(),
   tech_debt_url: urlField.nullable().optional(),
   waiting: z.boolean().optional(),
+  finish: z.boolean().optional(),
 });
 
 const audit = (tx: DbExec, ticketId: string, actor: Actor, action: string, detail?: string, notes?: string) =>
@@ -49,7 +53,7 @@ export function requireSolution(t: { solutionType?: string | null; resolutionSum
   if (t.solutionType === 'SEMENTARA' && !t.techDebtUrl) fail(400, 'Solusi SEMENTARA wajib punya tautan Utang Teknis');
 }
 export const submitPatch = (actor: Actor, ts: string): Partial<typeof tickets.$inferInsert> => ({
-  waitingStartedAt: ts, waitingEndedAt: null, submittedBy: actor.name,
+  submittedBy: actor.name,
   reviewStartedAt: null, reviewStartedBy: null, verifiedAt: null, verifiedBy: null, reviewSkipped: 0,
 });
 
@@ -60,15 +64,25 @@ const ReviewSchema = z.object({
   outcome: z.enum(['SELESAI', 'DITUTUP']).optional(),
 });
 
-// Pengecekan hasil di fase Menunggu Pemohon.
-// Pemohon: start (menerima hasil) -> pass (lolos) atau reject (kembali ke Dikerjakan, alasan wajib).
-// PM: skip (lewati pengecekan, alasan wajib) lalu finish (Selesai / Ditutup); Dialihkan lewat triase. Semua tercatat di audit.
+// Fase aktif tepat sebelum `phase` menurut sort_order (tujuan "hasil belum sesuai").
+async function phaseBefore(phase: PhaseDef): Promise<PhaseDef> {
+  return (await getPhases(phase.categoryId)).filter(p => p.sortOrder < phase.sortOrder).at(-1)
+    ?? fail(409, `Fase "${phase.name}" tidak punya fase sebelumnya`);
+}
+
+// Pengecekan hasil di fase pengecekan pemohon (preset Software: Menunggu Pemohon).
+// Pemohon (REQUESTER_REVIEW): start -> pass (lolos) atau reject (kembali ke fase sebelumnya, alasan wajib).
+// Admin (FINISH): skip (lewati pengecekan, alasan wajib) lalu finish ke fase final (Selesai / Ditutup); Dialihkan lewat
+// triase (TRANSFER). pass/skip tidak memindahkan fase: keputusan akhir tetap di admin. Semua tercatat di audit.
 export async function reviewTicket(actor: Actor, input: z.input<typeof ReviewSchema>, exec?: DbExec) {
   const v = parse(ReviewSchema, input);
-  const isPM = canTriageRole(actor.role, actor.dutyActive);
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, v.ticketId);
-    if (derivePhase(t) !== 'Menunggu Pemohon') fail(409, 'Tiket tidak sedang Menunggu Pemohon');
+    const byRequester = v.action === 'start' || v.action === 'pass' || v.action === 'reject';
+    const phase = await assertCan(actor, t, byRequester ? 'REQUESTER_REVIEW' : 'FINISH', tx);
+    if (!byRequester && !phase.actions.some(a => a.key === 'REQUESTER_REVIEW')) {
+      fail(409, `Aksi ${v.action === 'skip' ? 'lewati pengecekan' : 'selesaikan pengecekan'} hanya di fase pengecekan pemohon, bukan "${phase.name}"`);
+    }
     const ts = nowTs();
     const ref = t.ticketNumber || t.id;
     const notify = (userId: string | null, title: string, message: string) =>
@@ -76,9 +90,9 @@ export async function reviewTicket(actor: Actor, input: z.input<typeof ReviewSch
     const patch: Partial<typeof tickets.$inferInsert> = {};
     let action: string;
     let detail: string | undefined;
+    let move: { to: PhaseDef; outcome?: string } | null = null;
 
-    if (v.action === 'start' || v.action === 'pass' || v.action === 'reject') {
-      if (t.requestedBy !== actor.id) fail(403, 'Forbidden: hanya pemohon tiket');
+    if (byRequester) {
       if (t.verifiedAt) fail(409, 'Pengecekan sudah selesai');
       if (v.action === 'start') {
         if (t.reviewStartedAt) fail(409, 'Pengecekan sudah dimulai');
@@ -93,77 +107,86 @@ export async function reviewTicket(actor: Actor, input: z.input<typeof ReviewSch
           await notify(t.assignedTo, 'Hasil Lolos Pengecekan', `Pemohon ${actor.name} menyatakan hasil tiket ${ref} sesuai`);
         } else {
           if (!v.reason) fail(400, 'reason: alasan wajib saat hasil belum sesuai');
-          patch.waitingEndedAt = ts;
+          move = { to: await phaseBefore(phase) };
           action = 'PENGECEKAN_DITOLAK';
           await notify(t.assignedTo, 'Hasil Belum Sesuai', `Pemohon ${actor.name} menolak hasil tiket ${ref}: ${v.reason}`);
         }
       }
+    } else if (v.action === 'skip') {
+      if (t.verifiedAt) fail(409, 'Pengecekan sudah selesai');
+      if (!v.reason) fail(400, 'reason: alasan wajib saat melewati pengecekan pemohon');
+      Object.assign(patch, { verifiedAt: ts, verifiedBy: actor.name, reviewSkipped: 1 });
+      action = 'PENGECEKAN_DILEWATI';
+      await notify(t.requestedBy, 'Pengecekan Dilewati', `Admin ${actor.name} melewati pengecekan hasil tiket ${ref}: ${v.reason}`);
     } else {
-      if (!isPM) fail(403, 'Forbidden: hanya PM');
-      if (v.action === 'skip') {
-        if (t.verifiedAt) fail(409, 'Pengecekan sudah selesai');
-        if (!v.reason) fail(400, 'reason: alasan wajib saat melewati pengecekan pemohon');
-        Object.assign(patch, { verifiedAt: ts, verifiedBy: actor.name, reviewSkipped: 1 });
-        action = 'PENGECEKAN_DILEWATI';
-        await notify(t.requestedBy, 'Pengecekan Dilewati', `PM ${actor.name} melewati pengecekan hasil tiket ${ref}: ${v.reason}`);
-      } else {
-        if (!t.verifiedAt) fail(409, 'Pengecekan pemohon belum lolos; tunggu pemohon atau lewati pengecekan');
-        const closed = v.outcome === 'DITUTUP';
-        Object.assign(patch, {
-          status: 'SELESAI', completedAt: ts, firstCompletedAt: t.firstCompletedAt || ts, waitingEndedAt: ts,
-          closedAt: closed ? ts : null, transferTarget: null,
-        });
-        action = closed ? 'TIKET_DITUTUP' : 'TIKET_DISELESAIKAN';
-        detail = 'Menunggu Pemohon -> Selesai';
-        await notify(t.requestedBy, closed ? 'Tiket Ditutup' : 'Tiket Selesai', `Tiket ${ref} ${closed ? 'ditutup' : 'selesai'} oleh ${actor.name}`);
-      }
+      if (!t.verifiedAt) fail(409, 'Pengecekan pemohon belum lolos; tunggu pemohon atau lewati pengecekan');
+      const closed = v.outcome === 'DITUTUP';
+      const final = await finalPhase(phase.categoryId);
+      Object.assign(patch, {
+        closedAt: closed ? ts : null, transferTarget: null,
+      });
+      move = { to: final, outcome: closed ? 'Ditutup' : 'Selesai' };
+      action = closed ? 'TIKET_DITUTUP' : 'TIKET_DISELESAIKAN';
+      detail = `${phase.name} -> ${final.name}`;
+      await notify(t.requestedBy, closed ? 'Tiket Ditutup' : 'Tiket Selesai', `Tiket ${ref} ${closed ? 'ditutup' : 'selesai'} oleh ${actor.name}`);
     }
 
-    await tx.update(tickets).set(patch).where(eq(tickets.id, t.id));
+    if (Object.keys(patch).length) await tx.update(tickets).set(patch).where(eq(tickets.id, t.id));
+    if (move) await enterPhase(tx, t, move.to.id, actor.id, move.outcome ? { outcome: move.outcome } : {});
     await audit(tx, t.id, actor, action, detail, v.reason);
     return { ticket: await ticketSummary(tx, t.id) };
   });
 }
 
-// Tombol "Akui": PM mengakui tiket baru. Idempoten; waktu pertama yang disimpan.
+// Pindah maju ke fase berikutnya; ditahan bila aksi required di fase ini belum terpenuhi.
+async function advance(tx: DbExec, t: typeof tickets.$inferSelect, phase: PhaseDef, actor: Actor, what: string) {
+  const next = await nextPhase(phase.id);
+  if (!next || next.isFinal) fail(409, `${what}: fase "${phase.name}" tidak punya fase kerja berikutnya`);
+  await enterPhase(tx, t, next.id, actor.id);
+  return next;
+}
+
+// Tombol "Akui" (ACKNOWLEDGE): admin divisi mengakui tiket di fase awal, tiket maju ke fase berikutnya.
 export async function acknowledgeTicket(actor: Actor, input: { ticketId: string }, exec?: DbExec) {
-  if (!canTriageRole(actor.role, actor.dutyActive)) fail(403, 'Forbidden: hanya PM');
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, input.ticketId);
-    if (t.status === 'SELESAI') fail(409, 'Tiket SELESAI tidak dapat diakui');
-    if (!t.acknowledgedAt) {
-      await tx.update(tickets).set({ acknowledgedAt: nowTs() }).where(eq(tickets.id, t.id));
-      await audit(tx, t.id, actor, 'TIKET_DIAKUI');
-      if (t.requestedBy !== actor.id) {
-        await createNotification({ userId: t.requestedBy, ticketId: t.id, type: 'ASSIGNED', title: 'Tiket Diakui', message: `Tiket ${t.ticketNumber || t.id} diakui oleh ${actor.name}` }, tx);
-      }
+    const phase = await assertCan(actor, t, 'ACKNOWLEDGE', tx);
+    await advance(tx, t, phase, actor, 'Akui');
+    await audit(tx, t.id, actor, 'TIKET_DIAKUI');
+    if (t.requestedBy !== actor.id) {
+      await createNotification({ userId: t.requestedBy, ticketId: t.id, type: 'ASSIGNED', title: 'Tiket Diakui', message: `Tiket ${t.ticketNumber || t.id} diakui oleh ${actor.name}` }, tx);
     }
     return { ticket: await ticketSummary(tx, t.id) };
   });
 }
 
-// Tombol "Mulai Triase": PM memindahkan tiket Diakui ke fase Ditriase. Idempoten.
+// Masuk fase triase: TRIAGE_FORM yang tidak required menandai fase sebelum triase (preset Software: Diakui), jadi
+// tiket maju. Di fase yang TRIAGE_FORM-nya required (Ditriase) tiket sudah di fase triase: tidak pindah (idempoten).
+// Fase berikutnya final: tidak pindah (triase tidak menyelesaikan tiket).
+async function enterTriage(tx: DbExec, t: typeof tickets.$inferSelect, phase: PhaseDef, actor: Actor) {
+  if (phase.actions.find(a => a.key === 'TRIAGE_FORM')?.required) return false;
+  const next = await nextPhase(phase.id);
+  if (!next || next.isFinal) return false;
+  await advance(tx, t, phase, actor, 'Mulai Triase');
+  return true;
+}
+
+// Tombol "Mulai Triase" (TRIAGE_FORM): tiket Diakui maju ke fase triase. Idempoten di fase triase.
 export async function startTriage(actor: Actor, input: { ticketId: string }, exec?: DbExec) {
-  if (!canTriageRole(actor.role, actor.dutyActive)) fail(403, 'Forbidden: hanya PM');
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, input.ticketId);
-    if (t.status === 'SELESAI') fail(409, 'Tiket SELESAI: triase terkunci');
-    if (!t.acknowledgedAt) fail(409, 'Tiket belum diakui; klik Akui dahulu');
-    if (!t.triagedAt) {
-      await tx.update(tickets).set({ triagedAt: nowTs() }).where(eq(tickets.id, t.id));
-      await audit(tx, t.id, actor, 'TRIASE_DIMULAI');
-    }
+    const phase = await assertCan(actor, t, 'TRIAGE_FORM', tx);
+    if (await enterTriage(tx, t, phase, actor)) await audit(tx, t.id, actor, 'TRIASE_DIMULAI');
     return { ticket: await ticketSummary(tx, t.id) };
   });
 }
 
-// Tombol "Terima": hanya Pelaksana tiket.
+// Tombol "Terima" (ACCEPT): hanya Pelaksana tiket.
 export async function acceptTicket(actor: Actor, input: { ticketId: string }, exec?: DbExec) {
-  requireIT(actor);
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, input.ticketId);
+    await assertCan(actor, t, 'ACCEPT', tx);
     if (t.assignedTo !== actor.id) fail(403, 'Forbidden: hanya Pelaksana tiket yang dapat menerima');
-    if (t.status === 'SELESAI') fail(409, 'Tiket SELESAI tidak dapat diterima');
     if (!t.acceptedAt) {
       await tx.update(tickets).set({ acceptedAt: nowTs() }).where(eq(tickets.id, t.id));
       await audit(tx, t.id, actor, 'TIKET_DITERIMA');
@@ -172,34 +195,36 @@ export async function acceptTicket(actor: Actor, input: { ticketId: string }, ex
   });
 }
 
-// Konfirmasi Duty Engineer: nama + waktu. Wajib untuk Insiden P1/P2 sebelum diproses.
+// Konfirmasi Duty Engineer (DUTY_CONFIRM): nama + waktu. Wajib untuk Insiden P1/P2 sebelum diproses.
 export async function confirmDuty(actor: Actor, input: { ticketId: string }, exec?: DbExec) {
   if (!isDutyRole(actor.role, actor.dutyActive)) fail(403, 'Forbidden: hanya Duty Engineer');
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, input.ticketId);
-    if (t.status === 'SELESAI') fail(409, 'Tiket SELESAI tidak dapat dikonfirmasi');
+    await assertCan(actor, t, 'DUTY_CONFIRM', tx);
     await tx.update(tickets).set({ dutyConfirmedBy: actor.name, dutyConfirmedAt: nowTs() }).where(eq(tickets.id, t.id));
     await audit(tx, t.id, actor, 'KONFIRMASI_DUTY_ENGINEER', `Dikonfirmasi ${actor.name}`);
     return { ticket: await ticketSummary(tx, t.id) };
   });
 }
 
-// Triase oleh PM: jenis, dampak, urgensi, prioritas, katalog, pengalihan. Pelaksana ditugaskan nanti, di fase Dikerjakan.
+// Triase (TRIAGE_FORM): jenis, dampak, urgensi, prioritas, katalog. Pengalihan (transfer_target) = aksi TRANSFER: tiket
+// masuk fase final dengan outcome Dialihkan. Pelaksana ditugaskan nanti, di fase kerja.
 export async function triageTicket(actor: Actor, input: z.input<typeof TriageSchema>, exec?: DbExec) {
-  if (!canTriageRole(actor.role, actor.dutyActive)) fail(403, 'Forbidden: hanya PM');
   const v = parse(TriageSchema, input);
+  const { ticketId: _id, transfer_target: _tt, duplicate_of: _dup, ...triageFields } = v;
+  const hasTriage = Object.values(triageFields).some(x => x !== undefined);
   const master = await getTriageMaster();
   if (v.impact && !master.impacts.some(x => x.id === v.impact)) fail(400, `impact: ${v.impact} tidak ada di master Dampak`);
   if (v.urgency && !master.urgencies.some(x => x.id === v.urgency)) fail(400, `urgency: ${v.urgency} tidak ada di master Urgensi`);
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, v.ticketId);
-    if (t.status === 'SELESAI') fail(409, 'Tiket SELESAI: triase terkunci');
-
+    const phase = v.transfer_target ? await assertCan(actor, t, 'TRANSFER', tx) : null;
+    if (v.transfer_target && isDelegated(t)) fail(409, 'Kembalikan delegasi dulu');
+    if (hasTriage || !phase) await assertCan(actor, t, 'TRIAGE_FORM', tx);
     const type = v.ticket_type ?? t.ticketType;
     const impact = v.impact ?? t.impact;
     const urgency = v.urgency ?? t.urgency;
-    // ponytail: menyimpan triase lewat API/MCP tanpa klik "Mulai Triase" otomatis masuk fase Ditriase; urutan tombol dijaga UI.
-    const patch: Partial<typeof tickets.$inferInsert> = t.triagedAt ? {} : { triagedAt: nowTs() };
+    const patch: Partial<typeof tickets.$inferInsert> = {};
     if (v.ticket_type) patch.ticketType = v.ticket_type;
     if (v.impact) patch.impact = v.impact;
     if (v.urgency) patch.urgency = v.urgency;
@@ -233,10 +258,10 @@ export async function triageTicket(actor: Actor, input: z.input<typeof TriageSch
       }
     }
 
-    if (v.transfer_target) {
-      if (derivePhase(t) === 'Menunggu Pemohon') {
+    if (phase) {
+      // Di fase pengecekan pemohon: Alihkan hanya setelah lolos atau dilewati pengecekan.
+      if (phase.actions.some(a => a.key === 'REQUESTER_REVIEW')) {
         if (!t.verifiedAt) fail(409, 'Pengecekan pemohon belum lolos; tunggu pemohon atau lewati pengecekan');
-        patch.waitingEndedAt = nowTs();
       }
       if (v.transfer_target === 'DUPLIKAT') {
         if (!v.duplicate_of) fail(400, 'duplicate_of: wajib untuk pengalihan Duplikat');
@@ -245,13 +270,12 @@ export async function triageTicket(actor: Actor, input: z.input<typeof TriageSch
         if (!dup) fail(400, `duplicate_of: tiket ${v.duplicate_of} tidak ditemukan`);
         patch.referencedTicketId = v.duplicate_of;
       }
-      const ts = nowTs();
       patch.transferTarget = v.transfer_target;
-      patch.status = 'SELESAI';
-      patch.completedAt = ts;
     }
 
     if (Object.keys(patch).length > 0) await tx.update(tickets).set(patch).where(eq(tickets.id, t.id));
+    if (phase) await enterPhase(tx, t, (await finalPhase(phase.categoryId)).id, actor.id, { outcome: 'Dialihkan' });
+    else await enterTriage(tx, t, (await phaseOf(t))!, actor);
 
     const changed = Object.keys(patch).join(', ') || 'tanpa perubahan';
     await audit(tx, t.id, actor, v.transfer_target ? 'TIKET_DIALIHKAN' : 'TIKET_DITRIASE', changed, v.change_reason);
@@ -259,42 +283,73 @@ export async function triageTicket(actor: Actor, input: z.input<typeof TriageSch
   });
 }
 
-// Eksekusi Pelaksana: Tertahan Oleh, tautan Task Odoo, mulai/akhir Menunggu Pemohon.
+// Eksekusi Pelaksana (EXECUTION_FORM): Tertahan Oleh, tautan Task Odoo, solusi.
+// waiting:true = SEND_TO_REQUESTER: masuk fase penjeda SLA (pausePhase). waiting:false = tarik kembali dari fase penjeda ke
+// fase sebelumnya; boleh bagi yang berhak SEND_TO_REQUESTER di fase itu. finish:true = FINISH dari fase kerja (divisi tanpa
+// pengecekan pemohon, mis. Support/Pengadaan): masuk fase final dengan outcome Selesai (SEMENTARA wajib tautan utang teknis).
 export async function updateExecution(actor: Actor, input: z.input<typeof ExecutionSchema>, exec?: DbExec) {
-  requireIT(actor);
   const v = parse(ExecutionSchema, input);
+  if (v.finish && v.waiting !== undefined) fail(400, 'finish dan waiting tidak boleh bersamaan');
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, v.ticketId);
-    if (t.status === 'SELESAI') fail(409, 'Tiket SELESAI: eksekusi terkunci');
+    if ((v.waiting === true || v.finish) && isDelegated(t)) fail(409, 'Kembalikan delegasi dulu');
     const patch: Partial<typeof tickets.$inferInsert> = {};
     if (v.blocked_by !== undefined) patch.blockedBy = v.blocked_by;
     if (v.odoo_task_url !== undefined) patch.odooTaskUrl = v.odoo_task_url;
     if (v.solution_type !== undefined) patch.solutionType = v.solution_type;
     if (v.resolution_summary !== undefined) patch.resolutionSummary = v.resolution_summary || null;
     if (v.tech_debt_url !== undefined) patch.techDebtUrl = v.tech_debt_url;
+    const phase = Object.keys(patch).length || (v.waiting === undefined && !v.finish)
+      ? await assertCan(actor, t, 'EXECUTION_FORM', tx)
+      : (await phaseOf(t)) ?? fail(409, 'Tiket belum punya fase');
+    let move: { to: PhaseDef; outcome?: string } | null = null;
+    let action = 'EKSEKUSI_DIUBAH';
+    const ts = nowTs();
+
     if (v.waiting === true) {
-      if (t.waitingStartedAt && !t.waitingEndedAt) fail(409, 'Tiket sudah dalam status Menunggu Pemohon');
+      await assertCan(actor, t, 'SEND_TO_REQUESTER', tx);
+      const pause = await pausePhase(phase.categoryId)
+        ?? fail(409, `Aksi SEND_TO_REQUESTER: divisi tiket tidak punya fase penjeda (pengecekan pemohon)`);
+      if (pause.id === phase.id) fail(409, `Tiket sudah di fase "${phase.name}"`);
       requireSolution({ ...t, ...patch });
-      Object.assign(patch, submitPatch(actor, nowTs()));
+      Object.assign(patch, submitPatch(actor, ts));
+      move = { to: pause };
+      action = 'MENUNGGU_PEMOHON_MULAI';
     } else if (v.waiting === false) {
-      if (!t.waitingStartedAt || t.waitingEndedAt) fail(409, 'Tiket tidak sedang Menunggu Pemohon');
-      patch.waitingEndedAt = nowTs();
+      if (!phase.pausesSla) fail(409, `Tiket tidak sedang di fase penjeda; fase sekarang "${phase.name}"`);
+      const before = await phaseBefore(phase);
+      if (!(await can(actor, { ...t, phaseId: before.id }, 'SEND_TO_REQUESTER', tx))) {
+        fail(403, `Anda tidak berhak menarik tiket dari fase "${phase.name}" ke "${before.name}"`);
+      }
+      move = { to: before };
+      action = 'MENUNGGU_PEMOHON_SELESAI';
+    } else if (v.finish) {
+      await assertCan(actor, t, 'FINISH', tx);
+      if (phase.isFinal) fail(409, `Aksi FINISH di fase "${phase.name}" adalah Tutup Tiket`);
+      if (phase.actions.some(a => a.key === 'REQUESTER_REVIEW')) fail(409, `Di fase "${phase.name}" selesaikan lewat pengecekan pemohon`);
+      const sol = { ...t, ...patch };
+      if (sol.solutionType === 'SEMENTARA' && !sol.techDebtUrl) fail(400, 'Solusi SEMENTARA wajib punya tautan Utang Teknis');
+      Object.assign(patch, { closedAt: null, transferTarget: null });
+      move = { to: await finalPhase(phase.categoryId), outcome: 'Selesai' };
+      action = 'TIKET_DISELESAIKAN';
     }
-    if (Object.keys(patch).length === 0) fail(400, 'Tidak ada perubahan');
-    await tx.update(tickets).set(patch).where(eq(tickets.id, t.id));
-    await audit(tx, t.id, actor, v.waiting === undefined ? 'EKSEKUSI_DIUBAH' : v.waiting ? 'MENUNGGU_PEMOHON_MULAI' : 'MENUNGGU_PEMOHON_SELESAI', Object.keys(patch).join(', '));
+    if (Object.keys(patch).length === 0 && !move) fail(400, 'Tidak ada perubahan');
+    if (Object.keys(patch).length) await tx.update(tickets).set(patch).where(eq(tickets.id, t.id));
+    if (move) await enterPhase(tx, t, move.to.id, actor.id, move.outcome ? { outcome: move.outcome } : {});
+    await audit(tx, t.id, actor, action, move ? `${phase.name} -> ${move.to.name}; ${Object.keys(patch).join(', ')}` : Object.keys(patch).join(', '));
     return { ticket: await ticketSummary(tx, t.id) };
   });
 }
 
-// Tutup tiket SELESAI (status Ditutup). Hanya PM.
+// Tutup Tiket (FINISH di fase final): hasil akhir Selesai menjadi Ditutup. Idempoten.
 export async function closeTicket(actor: Actor, input: { ticketId: string }, exec?: DbExec) {
-  if (!canTriageRole(actor.role, actor.dutyActive)) fail(403, 'Forbidden: hanya PM');
   return inTx(exec, async (tx) => {
     const t = await lockTicket(tx, input.ticketId);
-    if (t.status !== 'SELESAI') fail(409, 'Hanya tiket SELESAI yang dapat ditutup');
+    const phase = await assertCan(actor, t, 'FINISH', tx);
+    if (!phase.isFinal) fail(409, `Tutup Tiket hanya di fase akhir; fase sekarang "${phase.name}"`);
     if (!t.closedAt) {
-      await tx.update(tickets).set({ closedAt: nowTs() }).where(eq(tickets.id, t.id));
+      // Menutup tiket tidak mengubah hasil pengalihan.
+      await tx.update(tickets).set({ closedAt: nowTs(), ...(t.outcome === 'Dialihkan' ? {} : { outcome: 'Ditutup' }) }).where(eq(tickets.id, t.id));
       await audit(tx, t.id, actor, 'TIKET_DITUTUP');
     }
     return { ticket: await ticketSummary(tx, t.id) };

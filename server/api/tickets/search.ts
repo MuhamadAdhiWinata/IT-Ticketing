@@ -1,5 +1,6 @@
 import { isITRole } from '~/utils/roles';
-import { deriveStatusLabel } from '~/utils/ticketSpec';
+import { serializeTicket } from '~/server/utils/serialize';
+import { loadTicketPhases, loadTicketCategories } from '~/server/utils/tickets';
 import { or, and, like, eq, sql } from 'drizzle-orm';
 import { db } from '~/server/database/client';
 import { tickets, users } from '~/server/database/schema';
@@ -15,6 +16,8 @@ export default defineEventHandler(async (event) => {
   const userId = getCurrentUserId(event);
 
   const userRole = user?.role;
+  const categoryId = (query.category_id as string || '').trim();
+  const byCategory = categoryId ? eq(tickets.categoryId, categoryId) : undefined;
 
   if (!q) {
     const whereClause = !isITRole(userRole, user?.dutyActive)
@@ -22,7 +25,7 @@ export default defineEventHandler(async (event) => {
       : undefined;
 
     const results = await db.query.tickets.findMany({
-      where: whereClause,
+      where: and(whereClause, byCategory),
       orderBy: (t, { desc }) => desc(t.createdAt),
       limit,
     });
@@ -58,7 +61,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const results = await db.query.tickets.findMany({
-    where: baseWhere,
+    where: and(baseWhere, byCategory),
     orderBy: (t, { desc }) => desc(t.createdAt),
     limit,
   });
@@ -68,6 +71,12 @@ export default defineEventHandler(async (event) => {
 
 async function enrichTickets(ticketList: any[]) {
   if (ticketList.length === 0) return [];
+  const phases = await loadTicketPhases(ticketList);
+  const categoryNames = await loadTicketCategories(ticketList);
+  const summary = (t: any) => {
+    const s = serializeTicket({ ...t, phase: phases.get(t.phaseId) });
+    return { phase: s.phase, outcome: s.outcome, status_label: s.status_label, category: categoryNames.get(t.categoryId) ?? '', category_id: t.categoryId };
+  };
 
   const userIds = [
     ...new Set(
@@ -79,8 +88,7 @@ async function enrichTickets(ticketList: any[]) {
     return ticketList.map(t => ({
       id: t.id,
       title: t.title,
-      status: t.status,
-      status_label: deriveStatusLabel(t),
+      ...summary(t),
       priority: t.priority,
       requestedByName: '',
       requestedByDept: t.requestedByDept || '',
@@ -98,8 +106,7 @@ async function enrichTickets(ticketList: any[]) {
     return {
       id: t.id,
       title: t.title,
-      status: t.status,
-      status_label: deriveStatusLabel(t),
+      ...summary(t),
       priority: t.priority,
       requestedByName: requester?.name || '',
       requestedByDept: t.requestedByDept || '',

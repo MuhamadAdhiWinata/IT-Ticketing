@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { priorityFromMatrix, priorityToP, needsDutyConfirm, deriveStatusLabel, derivePhase, deriveOutcome } from '../../utils/ticketSpec';
+import { priorityFromMatrix, priorityToP, needsDutyConfirm, matchesStateFilter, ticketState } from '../../utils/ticketSpec';
+import { serializeTicket } from '../utils/serialize';
 
 describe('ticketSpec', () => {
   it('matrix maps impact x urgency to P1-P4', () => {
@@ -18,24 +19,26 @@ describe('ticketSpec', () => {
     expect(needsDutyConfirm('INSIDEN', 'MEDIUM')).toBe(false);
     expect(needsDutyConfirm('PL_DATA', 'CRITICAL')).toBe(false);
   });
-  it('derives status label', () => {
-    expect(deriveStatusLabel({ status: 'DRAFT' })).toBe('Baru');
-    expect(deriveStatusLabel({ status: 'DRAFT', acknowledgedAt: 'x' })).toBe('Diakui');
-    expect(deriveStatusLabel({ status: 'DRAFT', acknowledgedAt: 'x', triagedAt: 'y' })).toBe('Ditriase');
-    expect(deriveStatusLabel({ status: 'PROCESS' })).toBe('Dikerjakan');
-    expect(deriveStatusLabel({ status: 'PROCESS', waitingStartedAt: 'x' })).toBe('Menunggu Pemohon');
-    expect(deriveStatusLabel({ status: 'PROCESS', waitingStartedAt: 'x', waitingEndedAt: 'y' })).toBe('Dikerjakan');
-    expect(deriveStatusLabel({ status: 'SELESAI' })).toBe('Selesai');
-    expect(deriveStatusLabel({ status: 'SELESAI', closedAt: 'x' })).toBe('Ditutup');
-    expect(deriveStatusLabel({ status: 'SELESAI', transferTarget: 'DUPLIKAT' })).toBe('Dialihkan');
+  it('label mengikuti fase termasuk nama dinamis', () => {
+    for (const name of ['Pemeriksaan', 'Pengadaan Barang']) {
+      const t = serializeTicket({ phase: { name } });
+      expect(t.status_label).toBe(name);
+      expect(matchesStateFilter(t, 'BERJALAN')).toBe(true);
+      expect(matchesStateFilter(t, 'ALL')).toBe(true);
+      expect(matchesStateFilter(t, 'tidak ada')).toBe(false);
+    }
   });
   it('fase akhir tunggal dengan tiga hasil', () => {
-    expect(derivePhase({ status: 'SELESAI' })).toBe('Selesai');
-    expect(derivePhase({ status: 'SELESAI', closedAt: 'x' })).toBe('Selesai');
-    expect(derivePhase({ status: 'SELESAI', transferTarget: 'DUPLIKAT' })).toBe('Selesai');
-    expect(deriveOutcome({ status: 'SELESAI' })).toBe('Selesai');
-    expect(deriveOutcome({ status: 'SELESAI', closedAt: 'x' })).toBe('Ditutup');
-    expect(deriveOutcome({ status: 'SELESAI', transferTarget: 'DUPLIKAT' })).toBe('Dialihkan');
-    expect(deriveOutcome({ status: 'PROCESS' })).toBeNull();
+    for (const outcome of ['Selesai', 'Ditutup', 'Dialihkan']) {
+      const t = serializeTicket({ phase: { name: 'Selesai', isFinal: true }, outcome });
+      expect(t.status_phase).toBe('Selesai');
+      expect(t.status_outcome).toBe(outcome);
+      expect(t.status_label).toBe(outcome);
+      expect(ticketState(t)).toBe('AKHIR');
+      expect(matchesStateFilter(t, outcome)).toBe(true);
+    }
+    expect(serializeTicket({}).status_outcome).toBeNull();
+    expect(ticketState({ phase: null })).toBeNull();
+    expect(ticketState({ phase: { is_initial: true, is_final: false } })).toBe('AWAL');
   });
 });

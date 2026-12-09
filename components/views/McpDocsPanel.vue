@@ -117,7 +117,7 @@ const opencodeJson = computed(() => JSON.stringify({
 const toolGroups = [
   { label: 'Cari & baca', tools: 'search_tickets, list_my_tickets, get_ticket, list_ticket_activities, list_ticket_comments, list_internal_notes, get_ticket_history, list_ticket_attachments' },
   { label: 'Tulis', tools: 'add_ticket_activity, log_work_time, add_comment, add_internal_note, add_attachment' },
-  { label: 'Alur kerja', tools: 'transition_ticket_status, reopen_ticket, assign_ticket, add_ticket_members' },
+  { label: 'Alur kerja', tools: 'run_ticket_action, assign_ticket, add_ticket_members' },
   { label: 'Bantuan', tools: 'get_allowed_actions, list_workers, list_vendors' },
 ];
 </script>

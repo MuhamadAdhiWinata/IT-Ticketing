@@ -44,21 +44,21 @@ export const IMPORT_DATASETS = [
     example: ['USR-001', 'Rina Wulandari', 'rina@perusahaan.co.id', 'USER_NON_IT', 'PT Contoh Sejahtera', 'Keuangan', '', 'IIE', 'TIDAK', ''],
   },
   {
-    key: 'categories', label: 'Kategori', desc: 'Kategori layanan IT (mis. Support IT, IT Programmer).',
+    key: 'categories', label: 'Divisi Layanan', desc: 'Master Divisi Layanan.',
     columns: [
       { name: 'id', required: true, hint: 'Kode unik, mis. CAT-01' },
-      { name: 'nama', required: true, hint: 'Nama kategori (unik)' },
+      { name: 'nama', required: true, hint: 'Nama Divisi Layanan (unik)' },
     ],
     example: ['CAT-03', 'Infrastruktur'],
   },
   {
-    key: 'projectKendala', label: 'Aplikasi / Kendala', desc: 'Aplikasi (IT Programmer) atau Kendala (Support IT) di bawah satu kategori. Impor Kategori lebih dulu.',
+    key: 'projectKendala', label: 'Aplikasi / Kendala', desc: 'Item di bawah satu Divisi Layanan. Impor Divisi Layanan lebih dulu.',
     columns: [
       { name: 'id', required: true, hint: 'Kode unik, mis. SCAT-001' },
-      { name: 'kategori', required: true, hint: 'id atau nama kategori yang sudah ada' },
+      { name: 'kategori', required: true, hint: 'id atau nama Divisi Layanan yang sudah ada' },
       { name: 'nama', required: true, hint: 'Nama aplikasi / kendala' },
     ],
-    example: ['SCAT-001', 'IT Programmer', 'Aplikasi Contoh'],
+    example: ['SCAT-001', 'CAT-03', 'Aplikasi Contoh'],
   },
   {
     key: 'submodules', label: 'Modul', desc: 'Modul di bawah satu Aplikasi / Kendala. Impor Aplikasi / Kendala lebih dulu.',

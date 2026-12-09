@@ -5,9 +5,10 @@ import { categories, projectKendala, users } from '~/server/database/schema';
 import { loadRbac, seedRbac } from '~/server/services/rbac';
 import { IT_A, as, closeAll, seedUsers } from './helpers';
 
+let categoryId = '';
 const form = (over: Record<string, unknown> = {}) => ({
-  title: 'XREF uji', contact: 'wa 0812', description: 'tanpa kode di isi', expected_behavior: 'ok',
-  category: 'IT Programmer', project_kendala: 'XREF App', since_at: '2026-11-10 08:00',
+  title: 'XREF uji', contact: '08123456789', description: 'tanpa kode di isi', expected_behavior: 'ok', location: 'L1',
+  category_id: categoryId, project_kendala: 'XREF App', since_at: '2026-11-10 08:00',
   affected_scope: 'SATU_PENGGUNA', work_status: 'DAPAT_MENUNGGU', evidence_steps: '<p>x</p>', unit: 'IIE', ...over,
 });
 
@@ -15,6 +16,7 @@ beforeAll(async () => {
   await seedUsers(); await seedRbac(); await loadRbac();
   await db.insert(categories).values({ id: 'XREF-CAT', name: 'IT Programmer' }).onDuplicateKeyUpdate({ set: { name: 'IT Programmer' } });
   const cat = (await db.select().from(categories).where(eq(categories.name, 'IT Programmer')))[0]!;
+  categoryId = cat.id;
   await db.insert(projectKendala).values({ id: 'XREF-APP', categoryId: cat.id, name: 'XREF App' }).onDuplicateKeyUpdate({ set: { name: 'XREF App' } });
   await db.update(users).set({ unit: 'IIE' }).where(eq(users.id, IT_A.id));
 });

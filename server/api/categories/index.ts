@@ -4,15 +4,17 @@ import { successResponse } from '~/server/utils/response';
 import { requireClaim } from '~/server/utils/authorize';
 import { CLAIM } from '~/utils/permissions';
 import { eq } from 'drizzle-orm';
+import { serializeCategory } from '~/server/utils/serialize';
+import { categoryPhases } from '~/server/utils/category-phases';
 
 export default defineEventHandler(async (event) => {
   const method = event.method;
 
   if (method === 'GET') {
     const results = await db.query.categories.findMany({
-      orderBy: (c, { asc }) => [asc(c.name)],
+      orderBy: (c, { asc }) => [asc(c.sortOrder), asc(c.name)],
     });
-    return successResponse(results);
+    return successResponse(await Promise.all(results.map(async c => ({ ...c, ...serializeCategory(c), phases: await categoryPhases(c.id) }))));
   }
 
   if (method === 'POST') {
@@ -26,12 +28,9 @@ export default defineEventHandler(async (event) => {
     await db.insert(categories).values({
       id,
       name: body.name,
-      slaCritical: body.slaCritical || 1,
-      slaHigh: body.slaHigh || 4,
-      slaMedium: body.slaMedium || 8,
-      slaLow: body.slaLow || 24,
     }).execute();
 
-    return successResponse({ id, name: body.name });
+    const created = (await db.select().from(categories).where(eq(categories.id, id)))[0]!;
+    return successResponse({ ...created, ...serializeCategory(created) });
   }
 });

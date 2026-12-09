@@ -2,6 +2,9 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { getSlaMaster, saveSlaMaster } from '~/server/services/sla-master';
 import { DEFAULT_SLA_SETTINGS, DEFAULT_SLA_TARGETS } from '~/utils/slaCalc';
 import { closeAll } from './helpers';
+import { db } from '~/server/database/client';
+import { categories } from '~/server/database/schema';
+import { eq } from 'drizzle-orm';
 
 afterAll(async () => {
   await saveSlaMaster({ targets: DEFAULT_SLA_TARGETS, settings: DEFAULT_SLA_SETTINGS });
@@ -31,5 +34,26 @@ describe('master SLA', () => {
     const m = await getSlaMaster();
     expect(m.targets.find(t => t.priority_id === 'P3')).toMatchObject({ response_hours: 3, coverage: 'ALWAYS' });
     expect(m.settings.at_risk_threshold).toBe(0.7);
+  });
+
+  it('target dan cache terpisah per layanan; perubahan jam kerja berlaku global', async () => {
+    const [support] = await db.select().from(categories).where(eq(categories.code, 'SP'));
+    const [pengadaan] = await db.select().from(categories).where(eq(categories.code, 'PD'));
+    const sw = await getSlaMaster();
+    const pd = await getSlaMaster(pengadaan!.id);
+    await getSlaMaster(support!.id);
+    const targets = DEFAULT_SLA_TARGETS.map(t => t.priority_id === 'DEFAULT' ? { ...t, response_hours: 1, resolution_hours: 6 } : t);
+    await saveSlaMaster({ category_id: support!.id, targets, settings: DEFAULT_SLA_SETTINGS });
+    expect((await getSlaMaster(support!.id)).targets.find(t => t.priority_id === 'DEFAULT')).toMatchObject({ response_hours: 1, resolution_hours: 6 });
+    expect((await getSlaMaster()).targets).toEqual(sw.targets);
+    expect((await getSlaMaster(pengadaan!.id)).targets).toEqual(pd.targets);
+    expect((await getSlaMaster()).settings).toEqual(DEFAULT_SLA_SETTINGS);
+    await saveSlaMaster({ category_id: support!.id, targets: DEFAULT_SLA_TARGETS, settings: DEFAULT_SLA_SETTINGS });
+  });
+
+  it('menolak penyimpanan untuk divisi yang tidak ada', async () => {
+    await expect(getSlaMaster('missing')).rejects.toMatchObject({ statusCode: 400 });
+    await expect(saveSlaMaster({ category_id: 'missing', targets: DEFAULT_SLA_TARGETS, settings: DEFAULT_SLA_SETTINGS }))
+      .rejects.toMatchObject({ statusCode: 400 });
   });
 });

@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-6">
+  <div class="min-w-0 space-y-6">
     <!-- Header Banner -->
     <div class="bg-surface rounded-lg border border-border p-5 sm:p-6 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
       <div class="space-y-1">
@@ -90,7 +90,7 @@
           <AppSelect
             v-model="filterCategory"
             :options="categoryOptions"
-            label="Kategori"
+            label="Divisi Layanan"
             size="sm"
           />
         </div>
@@ -108,20 +108,20 @@
 
       <!-- Custom Date Pickers when CUSTOM is chosen -->
       <div v-if="timePreset === 'CUSTOM'" class="grid grid-cols-2 gap-3 pt-2 max-w-md">
-        <div>
+        <div class="min-w-0">
           <label class="block font-bold text-foreground mb-1 text-[11px]">Tanggal Mulai</label>
           <input
             v-model="customStartDate"
             type="date"
-            class="w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-foreground font-bold"
+            class="min-w-0 w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-foreground font-bold"
           />
         </div>
-        <div>
+        <div class="min-w-0">
           <label class="block font-bold text-foreground mb-1 text-[11px]">Tanggal Akhir</label>
           <input
             v-model="customEndDate"
             type="date"
-            class="w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-foreground font-bold"
+            class="min-w-0 w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-foreground font-bold"
           />
         </div>
       </div>
@@ -137,16 +137,16 @@
       </div>
 
       <div class="bg-surface rounded-lg border border-border p-4 shadow-xs">
-        <span class="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase">Fase Selesai</span>
+        <span class="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase">Fase Akhir</span>
         <div class="text-2xl font-bold text-emerald-700 dark:text-emerald-400 font-mono mt-1">
-          {{ countFilteredPhase('Selesai') }}
+          {{ countFilteredState('AKHIR') }}
         </div>
       </div>
 
       <div class="bg-surface rounded-lg border border-border p-4 shadow-xs">
-        <span class="text-[10px] font-bold text-primary uppercase">Dikerjakan</span>
+        <span class="text-[10px] font-bold text-primary uppercase">Berjalan</span>
         <div class="text-2xl font-bold text-primary font-mono mt-1">
-          {{ countFilteredPhase('Dikerjakan') }}
+          {{ countFilteredState('BERJALAN') }}
         </div>
       </div>
 
@@ -197,7 +197,7 @@
               <tr class="bg-muted border-b border-border text-[11px] font-bold uppercase text-muted-foreground">
                 <th class="p-3">No. Tiket</th>
                 <th class="p-3">Judul Masalah</th>
-                <th class="p-3">Kategori</th>
+                <th class="p-3">Divisi Layanan</th>
                 <th class="p-3">Pelapor</th>
                 <th class="p-3">Teknisi & Kontributor</th>
                 <th class="p-3">Prioritas</th>
@@ -232,17 +232,7 @@
                   <PriorityBadge :ticket="t" show-impact />
                 </td>
                 <td class="p-3">
-                  <span
-                    :class="[
-                      'px-2 py-0.5 rounded text-[10px] font-bold uppercase',
-                      t.status_phase === 'Selesai' ? (t.status_label === 'Dialihkan' ? 'bg-warning/10 text-warning' : 'bg-success/10 text-success') :
-                      t.status_phase === 'Dikerjakan' || t.status_phase === 'Ditriase' ? 'bg-primary/10 text-primary' :
-                      t.status_phase === 'Menunggu Pemohon' ? 'bg-warning/10 text-warning' :
-                      'bg-muted text-muted-foreground'
-                    ]"
-                  >
-                    {{ t.status_label || t.status }}
-                  </span>
+                  <UiStatusBadge :phase="t.phase" :label="t.status_label" size="xs" />
                 </td>
                 <td class="p-3 text-[11px] text-muted-foreground font-mono">
                   {{ t.completed_at ? t.completed_at.split('T')[0] : '-' }}
@@ -394,7 +384,7 @@ import { formatOrgLabel } from '~/utils/identity';
 import AppSelect from '~/components/common/AppSelect.vue';
 import { toSafeHtml } from '~/utils/richText';
 import type { Ticket } from '~/types';
-import { STATUS_FILTERS, matchesStatusFilter } from '~/utils/ticketSpec';
+import { STATE_FILTERS, matchesStateFilter } from '~/utils/ticketSpec';
 
 const props = defineProps<{ tickets: Ticket[] }>();
 const store = useAppStore();
@@ -429,12 +419,12 @@ const workerOptions = computed(() => [
 
 const statusOptions = [
   { value: 'ALL', label: 'Semua Status' },
-  ...STATUS_FILTERS.map(v => ({ value: v, label: v })),
+  ...STATE_FILTERS,
 ];
 
 const categoryOptions = computed(() => [
-  { value: 'ALL', label: 'Semua Kategori' },
-  ...store.categories.map(cat => ({ value: cat.name, label: cat.name }))
+  { value: 'ALL', label: 'Semua Layanan' },
+   ...store.categories.map(cat => ({ value: cat.id, label: cat.name }))
 ]);
 
 const priorityOptions = [
@@ -468,10 +458,10 @@ const getTicketContributors = (t: Ticket): string => {
 const filteredTickets = computed(() => {
   return props.tickets.filter(t => {
     // Status Filter
-    if (!matchesStatusFilter(t, filterStatus.value)) return false;
+    if (!matchesStateFilter(t, filterStatus.value)) return false;
 
     // Category Filter
-    if (filterCategory.value !== 'ALL' && t.category !== filterCategory.value) return false;
+    if (filterCategory.value !== 'ALL' && t.category_id !== filterCategory.value) return false;
 
     // Priority Filter
     if (filterPriority.value !== 'ALL' && t.priority !== filterPriority.value) return false;
@@ -527,7 +517,7 @@ const filteredWorklogs = computed(() => {
   return list;
 });
 
-const countFilteredPhase = (phase: string) => filteredTickets.value.filter(t => t.status_phase === phase).length;
+const countFilteredState = (state: string) => filteredTickets.value.filter(t => matchesStateFilter(t, state)).length;
 
 const totalFilteredHours = computed(() => {
   const totalMin = filteredWorklogs.value.reduce((sum, item) => sum + (item.wl.duration_minutes || 0), 0);
@@ -545,8 +535,8 @@ const workerRecapData = computed(() => {
       return isAssigned || isSupporting || hasWorklog;
     });
 
-    const completedCount = contributedTickets.filter(t => t.status_phase === 'Selesai').length;
-    const inProgressCount = contributedTickets.filter(t => t.status_phase === 'Dikerjakan' || t.status_phase === 'Menunggu Pemohon').length;
+    const completedCount = contributedTickets.filter(t => t.phase?.is_final).length;
+    const inProgressCount = contributedTickets.filter(t => matchesStateFilter(t, 'BERJALAN')).length;
 
     let userMinutes = 0;
     let worklogCount = 0;

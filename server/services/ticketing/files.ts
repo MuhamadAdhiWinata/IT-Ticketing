@@ -1,18 +1,8 @@
 import { files, worklogFiles, commentFiles } from '~/server/database/schema';
 import { eq } from 'drizzle-orm';
-import { type Actor, type DbExec, type UploadInput, newId, nowTs, inTx, storeFile, withFileCleanup } from './common';
-
-export interface FileRecord {
-  id: string;
-  ticket_id: string;
-  file_name: string;
-  file_size: string | null;
-  file_path: string | null;
-  uploaded_by: string;
-  uploaded_at: string;
-  visibility: 'USER_VISIBLE' | 'INTERNAL_ONLY';
-  stage?: string | null;
-}
+import { type Actor, type DbExec, type UploadInput, VISIBILITIES, newId, nowTs, inTx, parse, storeFile } from './common';
+import { z } from 'zod';
+import type { FileRecord } from '~/types';
 
 // Upload files and return file records (not linked to worklog/comment yet)
 export async function uploadFiles(
@@ -106,7 +96,6 @@ export async function getFilesByWorklog(
     if (links.length === 0) return [];
 
     const fileIds = links.map(l => l.fileId);
-    const rows = await tx.select().from(files).where(eq(files.id, fileIds[0])); // ponytail: single query, loop for multiple
     
     const result: FileRecord[] = [];
     for (const fileId of fileIds) {
@@ -121,7 +110,7 @@ export async function getFilesByWorklog(
           file_path: f.filePath,
           uploaded_by: f.uploadedBy,
           uploaded_at: f.uploadedAt,
-          visibility: f.visibility,
+          visibility: parse(z.enum(VISIBILITIES), f.visibility),
           stage: f.stage,
         });
       }
@@ -153,7 +142,7 @@ export async function getFilesByComment(
           file_path: f.filePath,
           uploaded_by: f.uploadedBy,
           uploaded_at: f.uploadedAt,
-          visibility: f.visibility,
+          visibility: parse(z.enum(VISIBILITIES), f.visibility),
           stage: f.stage,
         });
       }

@@ -112,7 +112,7 @@
                           <span class="truncate">{{ requesterIdentity(s) }}</span>
                         </span>
                         <span>•</span>
-                        <UiStatusBadge :status="s.status" :label="s.status_label" size="xs" />
+                        <UiStatusBadge :phase="s.phase" :label="s.status_label" size="xs" />
                       </div>
                     </button>
                   </template>
@@ -149,7 +149,7 @@
             <span class="text-xs font-mono font-bold text-primary bg-primary/5 px-2 py-0.5 rounded-md border border-primary/15">
               {{ activeTicket.id }}
             </span>
-            <UiStatusBadge :status="activeTicket.status" :label="activeTicket.status_label" />
+            <UiStatusBadge :phase="activeTicket.phase" :label="activeTicket.status_label" />
           </div>
           <h2 class="text-base sm:text-lg font-bold text-foreground break-words">{{ activeTicket.title }}</h2>
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
@@ -174,6 +174,8 @@
         {{ activeTicket.description }}
       </div>
 
+      <PhaseStepper :phases="store.phasesOf(activeTicket.category_id)" :log="activeTicket.phase_log" :current="activeTicket.phase?.id ?? null" :outcome="activeTicket.outcome" />
+
       <!-- Timeline -->
       <div class="space-y-3">
         <h3 class="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Riwayat Status Pelacakan</h3>
@@ -191,7 +193,6 @@
               <p class="text-xs text-muted-foreground mt-1">Oleh: {{ log.performed_by_name }}<span v-if="log.on_duty" class="ml-1.5 px-1.5 py-0.5 rounded bg-success/10 text-success border border-success/30 text-[9px] font-bold uppercase">On Duty</span></p>
               <p v-if="log.action === 'FASE_DIPINDAHKAN' && log.detail" class="text-xs text-foreground mt-0.5">Fase: {{ log.detail }}</p>
               <p v-if="log.notes" class="text-xs text-muted-foreground italic mt-0.5">"{{ log.notes }}"</p>
-              <p v-for="wl in matchingWorklogs(log.action)" :key="wl.id" class="text-xs text-muted-foreground italic mt-0.5">"{{ toPlainText(wl.description) }}"</p>
             </div>
           </div>
         </div>
@@ -223,11 +224,13 @@ import { apiFetch } from '~/services/api';
 import { useCompany } from '~/composables/useCompany';
 import NetworkTopology from '~/components/common/NetworkTopology.vue';
 import { debounce } from '~/utils/debounce';
-import { toPlainText } from '~/utils/richText';
 import { formatRequesterIdentity } from '~/utils/identity';
 import TicketIncomingLog from '~/components/common/TicketIncomingLog.vue';
+import PhaseStepper from '~/components/common/PhaseStepper.vue';
+import { useAppStore } from '~/stores/app';
 
 const { settings } = useCompany();
+const store = useAppStore();
 
 // Identitas pelapor untuk daftar saran & kartu tiket aktif.
 function requesterIdentity(t: {
@@ -395,17 +398,4 @@ onUnmounted(() => {
   if (abortController) abortController.abort();
 });
 
-const stageMap: Record<string, string> = {
-  TAHAP_ASSIGN_SELESAI: 'Ditriase',
-  TAHAP_START_WORK_SELESAI: 'Ditriase',
-  TAHAP_IN_PROGRESS_SELESAI: 'Dikerjakan',
-  TAHAP_COMPLETION_SELESAI: 'Selesai',
-};
-
-const matchingWorklogs = (action: string) => {
-  if (!activeTicket.value?.worklogs) return [];
-  const stageKey = stageMap[action];
-  if (!stageKey) return [];
-  return activeTicket.value.worklogs.filter(wl => wl.stageKey === stageKey);
-};
 </script>

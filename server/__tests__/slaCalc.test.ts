@@ -25,7 +25,10 @@ describe('jam layanan (tab Uji)', () => {
 });
 
 describe('computeSla', () => {
-  const base = { status: 'PROCESS', createdAt: db(46332.375), priority: 'MEDIUM', ticketType: 'INSIDEN' };
+  const base = { createdAt: db(46332.375), priority: 'MEDIUM', ticketType: 'INSIDEN', phaseLog: [] as { enteredAt: string; leftAt: string | null; isInitial: boolean; isFinal: boolean; pausesSla: boolean }[] };
+  const visit = (entered: number, left: number | null, flags: Partial<typeof base.phaseLog[number]> = {}) => ({
+    enteredAt: db(entered), leftAt: left === null ? null : db(left), isInitial: false, isFinal: false, pausesSla: false, ...flags,
+  });
 
   it('Insiden P3 memakai target P3, belum diakui lewat target = Lewat SLA', () => {
     const r = computeSla({ ...base }, master, serial(46333.7));
@@ -41,9 +44,11 @@ describe('computeSla', () => {
 
   it('diakui dalam target = MET; jeda pemohon dikurangi dari resolusi neto', () => {
     const r = computeSla({
-      ...base, acknowledgedAt: db(46332.4166666667), // 1 jam setelah masuk (P3 target 4 jam)
-      firstCompletedAt: db(46333.4166666667), status: 'SELESAI', // Jumat 09:00 -> Sabtu 10:00: 8 + 2 = 10 jam layanan
-      waitingStartedAt: db(46332.5), waitingEndedAt: db(46333.375), // Jumat 12:00 -> Sabtu 09:00 = 5 + 1 = 6 jam
+      ...base, phaseLog: [
+        visit(46332.375, 46332.4166666667, { isInitial: true }),
+        visit(46332.5, 46333.375, { pausesSla: true }),
+        visit(46333.4166666667, null, { isFinal: true }),
+      ],
     }, master, serial(46340));
     expect(r.response_status).toBe('MET');
     expect(r.elapsed_response_hours).toBe(1);
@@ -58,14 +63,39 @@ describe('computeSla', () => {
   });
 
   it('selesai pertama tidak ditimpa saat dibuka ulang', () => {
-    const r = computeSla({ ...base, status: 'PROCESS', completedAt: null, firstCompletedAt: db(46332.4583333333), acknowledgedAt: db(46332.4) }, master, serial(46340));
+    const r = computeSla({ ...base, phaseLog: [
+      visit(46332.375, 46332.4, { isInitial: true }),
+      visit(46332.4583333333, 46333, { isFinal: true }),
+      visit(46333, 46334),
+      visit(46334, null, { isFinal: true }),
+    ] }, master, serial(46340));
     expect(r.resolution_done).toBe(true);
     expect(r.elapsed_resolution_hours).toBe(2);
   });
 
-  it('tiket Dialihkan tidak dihitung selesai', () => {
-    const r = computeSla({ ...base, status: 'SELESAI', completedAt: db(46332.4583333333), transferTarget: 'DUPLIKAT' }, master, serial(46332.5));
-    expect(r.resolution_done).toBe(false);
+  it('kunjungan final mengakhiri resolusi termasuk Dialihkan tanpa membaca outcome', () => {
+    const r = computeSla({ ...base, phaseLog: [visit(46332.4583333333, null, { isFinal: true })] }, master, serial(46332.5));
+    expect(r.resolution_done).toBe(true);
+    expect(r.elapsed_resolution_hours).toBe(2);
+  });
+
+  it('semua jeda dijumlahkan dan dijepit ke waktu dibuat sampai final pertama', () => {
+    const r = computeSla({ ...base, priority: 'CRITICAL', phaseLog: [
+      visit(46332.25, 46332.4166666667, { pausesSla: true }),
+      visit(46332.4583333333, 46332.5, { pausesSla: true }),
+      visit(46332.5416666667, 46333, { pausesSla: true }),
+      visit(46332.5833333333, null, { isFinal: true }),
+    ] }, master);
+    expect(r.elapsed_resolution_hours).toBe(2);
+  });
+
+  it('respon memakai left_at kunjungan awal pertama walaupun log tidak terurut', () => {
+    const r = computeSla({ ...base, phaseLog: [
+      visit(46333, 46333.5, { isInitial: true }),
+      visit(46332.375, 46332.4166666667, { isInitial: true }),
+    ] }, master);
+    expect(r.elapsed_response_hours).toBe(1);
+    expect(r.response_done).toBe(true);
   });
 
   it('tsToMs membaca string DB sebagai UTC', () => {

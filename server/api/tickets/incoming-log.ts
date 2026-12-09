@@ -4,7 +4,8 @@ import { tickets } from '~/server/database/schema';
 import { successResponse } from '~/server/utils/response';
 import { getCurrentUserId, getCurrentUser } from '~/server/utils/user-context';
 import { isITRole } from '~/utils/roles';
-import { deriveStatusLabel } from '~/utils/ticketSpec';
+import { serializeTicket } from '~/server/utils/serialize';
+import { loadTicketPhases, loadTicketCategories } from '~/server/utils/tickets';
 import { loadOrgMaps, resolveCompanyOf, resolveDivisionOf } from '~/server/utils/org';
 
 export default defineEventHandler(async (event) => {
@@ -64,15 +65,20 @@ export default defineEventHandler(async (event) => {
   const maps = await loadOrgMaps(userList.map(u => u.companyId), userList.map(u => u.divisionId));
   const userMap = new Map(userList.map(u => [u.id, u]));
 
+  const phases = await loadTicketPhases(periodTickets);
+  const categoryNames = await loadTicketCategories(periodTickets);
   const log = periodTickets.map(t => {
     const requester = userMap.get(t.requestedBy);
+    const serialized = serializeTicket({ ...t, phase: phases.get(t.phaseId!) });
     return {
       id: t.id,
       title: t.title,
-      status: t.status,
-      status_label: deriveStatusLabel(t),
+      phase: serialized.phase,
+      outcome: serialized.outcome,
+      status_label: serialized.status_label,
       priority: t.priority,
-      category: t.category,
+      category: categoryNames.get(t.categoryId!) ?? '',
+      category_id: t.categoryId,
       requestedByName: requester?.name || '',
       requestedByDept: requester?.department || t.requestedByDept || '',
       requested_by_company: requester ? (resolveCompanyOf(requester, maps) || '') : '',

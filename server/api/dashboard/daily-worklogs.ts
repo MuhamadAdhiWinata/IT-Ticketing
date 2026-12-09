@@ -2,7 +2,8 @@ import { eq, and, sql } from 'drizzle-orm';
 import { db } from '~/server/database/client';
 import { worklogs, tickets } from '~/server/database/schema';
 import { successResponse } from '~/server/utils/response';
-import { serializeWorklog } from '~/server/utils/serialize';
+import { serializeTicket, serializeWorklog } from '~/server/utils/serialize';
+import { loadTicketPhases } from '~/server/utils/tickets';
 
 export default defineEventHandler(async (event) => {
   const query = getQuery(event);
@@ -32,13 +33,16 @@ export default defineEventHandler(async (event) => {
     const ticketList = await db.query.tickets.findMany({
       where: (t, { inArray: i }) => i(t.id, ticketIds),
     });
-    ticketList.forEach(t => ticketMap.set(t.id, t));
+    const phases = await loadTicketPhases(ticketList);
+    ticketList.forEach(t => ticketMap.set(t.id, serializeTicket({ ...t, phase: phases.get(t.phaseId!) })));
   }
 
   const formatted = results.map(wl => ({
     ticketId: wl.ticketId,
     ticketTitle: ticketMap.get(wl.ticketId)?.title || '',
-    ticketStatus: ticketMap.get(wl.ticketId)?.status || '',
+    phase: ticketMap.get(wl.ticketId)?.phase ?? null,
+    outcome: ticketMap.get(wl.ticketId)?.outcome ?? null,
+    ticketStatus: ticketMap.get(wl.ticketId)?.status_label || '',
     ...serializeWorklog(wl),
   }));
 

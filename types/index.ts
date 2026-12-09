@@ -1,12 +1,36 @@
 // ID peran dinamis (tabel roles). Bawaan: USER_NON_IT, IT_WORKER, PM, DUTY_ENGINEER, SYSTEM_ADMIN.
 export type UserRole = string;
 
-export type TicketStatus = 'DRAFT' | 'PROCESS' | 'DELEGASI' | 'SELESAI';
+export type TicketAction = 'NEXT_PHASE' | 'FINISH' | 'REOPEN' | 'DELEGATE' | 'RETURN_DELEGATION';
+export type TicketState = 'AWAL' | 'BERJALAN' | 'AKHIR';
+export interface CategoryPhase { id: string; name: string; sort_order: number; is_initial: boolean; is_final: boolean; pauses_sla: boolean; actions: { key: ActionKey; roles: ActionRole[]; required: boolean }[] }
+export type TicketAllowedActions = Awaited<ReturnType<typeof import('../server/services/ticketing/permissions').getAllowedActions>>;
+
+export interface TicketActionOptions {
+  notes?: string;
+  files?: PendingAttachment[];
+  delegation?: Record<string, unknown>;
+  solution?: Record<string, unknown>;
+}
+
+export interface TicketPhase {
+  id: string;
+  name: string;
+  is_initial: boolean;
+  is_final: boolean;
+  pauses_sla: boolean;
+}
+
+export interface TicketPhaseLog {
+  phase_id: string;
+  phase_name: string;
+  entered_at: string;
+  left_at: string | null;
+}
 
 export type DelegationType = 'DELEGASI_VENDOR' | 'DELEGASI_TEKNISI';
 
-// Tahap log/berkas = nama fase tiket (lihat PHASES di utils/ticketSpec.ts).
-export type AttachmentStage = 'Baru' | 'Diakui' | 'Ditriase' | 'Dikerjakan' | 'Menunggu Pemohon' | 'Selesai';
+export type AttachmentStage = string;
 
 export type AttachmentVisibility = 'USER_VISIBLE' | 'INTERNAL_ONLY';
 
@@ -127,11 +151,15 @@ export interface Ticket {
   title: string;
   description: string;
   category: string;
+  category_id?: string | null;
   project_kendala: string;
   submodule?: string | null;
   location: string;
   priority: TicketPriority;
-  status: TicketStatus;
+  phase: TicketPhase | null;
+  outcome: 'Selesai' | 'Ditutup' | 'Dialihkan' | null;
+  phase_log: TicketPhaseLog[];
+  delegated: boolean;
 
   created_by: string;
   created_by_name: string;
@@ -161,7 +189,6 @@ export interface Ticket {
   odoo_task_url?: string | null;
   tech_debt_url?: string | null;
   acknowledged_at?: string | null;
-  triaged_at?: string | null;
   accepted_at?: string | null;
 
   unit?: string | null;
@@ -174,9 +201,11 @@ export interface Ticket {
   evidence_steps?: string | null;
   channel?: string;
   contact?: string | null;
+  contact_email?: string | null;
+  request_kind?: string | null;
+  request_nature?: string | null;
   external_ref?: string | null;
   data_complete?: 'YA' | 'TIDAK' | null;
-  first_completed_at?: string | null;
   ticket_type?: string | null;
   impact?: string | null;
   urgency?: string | null;
@@ -188,7 +217,6 @@ export interface Ticket {
   duty_confirmed_by?: string | null;
   duty_confirmed_at?: string | null;
   waiting_started_at?: string | null;
-  waiting_ended_at?: string | null;
   submitted_by?: string | null;
   review_started_at?: string | null;
   review_started_by?: string | null;
@@ -240,8 +268,16 @@ export interface TriageMaster {
 }
 
 export interface CategoryItem {
+  phases?: CategoryPhase[];
   id: string;
   name: string;
+  code?: string | null;
+  prefix?: string | null;
+  item_label?: string | null;
+  require_location?: boolean;
+  allow_guest?: boolean;
+  is_active?: boolean;
+  sort_order?: number;
 }
 
 export interface PendingAttachment {
@@ -264,7 +300,8 @@ export interface SubmoduleItem {
 export interface IncomingTicket {
   id: string;
   title: string;
-  status: TicketStatus;
+  phase: TicketPhase | null;
+  outcome: Ticket['outcome'];
   status_label?: string;
   priority: TicketPriority;
   category: string;
@@ -283,3 +320,58 @@ export interface McpTokenItem {
   revoked_at: string | null;
   can_reveal: boolean;
 }
+
+// ── Divisi Layanan: katalog aksi fase dan preset seed (nilai: utils/phaseSpec.ts) ──
+export type ActionKey =
+  | 'ACKNOWLEDGE' | 'TRIAGE_FORM' | 'DUTY_CONFIRM' | 'CLAIM' | 'ASSIGN' | 'ACCEPT'
+  | 'EXECUTION_FORM' | 'DELEGATE' | 'SEND_TO_REQUESTER' | 'REQUESTER_REVIEW' | 'FINISH' | 'REOPEN' | 'TRANSFER';
+// ADMIN = PM atau admin divisi tiket; MEMBER = anggota/worker; REQUESTER = pemohon tiket.
+export type ActionRole = 'ADMIN' | 'MEMBER' | 'REQUESTER';
+export interface PhaseActionSpec { key: ActionKey; roles: ActionRole[]; required?: boolean }
+export interface PhaseSpec {
+  name: string;
+  isInitial?: boolean;
+  isFinal?: boolean;
+  pausesSla?: boolean;
+  actions: PhaseActionSpec[];
+}
+export interface LayananPreset {
+  id: string;
+  name: string;
+  code: string;
+  prefix: string;
+  itemLabel: string;
+  requireLocation: boolean;
+  allowGuest: boolean;
+  sortOrder: number;
+  phases: PhaseSpec[];
+}
+
+// Mesin fase (server/services/phases.ts)
+export interface PhaseAction { key: ActionKey; roles: ActionRole[]; required: boolean }
+export interface PhaseDef {
+  id: string;
+  categoryId: string;
+  name: string;
+  sortOrder: number;
+  isInitial: boolean;
+  isFinal: boolean;
+  pausesSla: boolean;
+  isActive: boolean;
+  actions: PhaseAction[];
+}
+// Bagian tiket yang dibaca mesin fase.
+export interface PhaseTicketRef {
+  id: string;
+  categoryId: string | null;
+  phaseId: string | null;
+  requestedBy: string;
+  ticketType?: string | null;
+}
+
+// Master opsi dropdown
+export type OptionGroupKey =
+  | 'UNIT' | 'CHANNEL' | 'AFFECTED_SCOPE' | 'WORK_STATUS' | 'TICKET_TYPE' | 'CATALOG_ITEM'
+  | 'TRANSFER_TARGET' | 'BLOCKED_BY' | 'SOLUTION_TYPE' | 'REQUEST_KIND' | 'REQUEST_NATURE';
+export interface OptionItem { value: string; label: string; is_active: boolean; is_locked: boolean }
+export type OptionMap = Record<string, OptionItem[]>;

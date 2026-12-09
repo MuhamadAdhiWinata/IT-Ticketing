@@ -5,6 +5,7 @@ import { CommentSchema, NoteSchema } from '~/server/utils/validate';
 import { type Actor, type DbExec, type UploadInput, fail, inTx, lockTicket, newId, nowTs, parse, requireIT, withFileCleanup } from './common';
 import { canViewTicket } from './permissions';
 import { uploadFiles, linkFilesToComment } from './files';
+import type { FileRecord } from '~/types';
 
 export async function addComment(
   actor: Actor,
@@ -30,7 +31,7 @@ export async function addComment(
     await tx.insert(comments).values(row);
 
     // Upload files and link to comment
-    let fileRecords = [];
+    let fileRecords: FileRecord[] = [];
     if (files.length > 0) {
       fileRecords = await uploadFiles(actor, input.ticketId, files, 'USER_VISIBLE', track, tx);
       await linkFilesToComment(row.id, fileRecords.map(f => f.id), tx);

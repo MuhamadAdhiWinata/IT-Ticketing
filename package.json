@@ -12,7 +12,8 @@
     "postinstall": "nuxt prepare",
     "lint": "nuxt lint",
     "seed": "npx tsx -r dotenv/config server/database/seed-production.ts",
-    "seed:demo": "npx tsx -r dotenv/config server/database/run-seed.ts"
+    "seed:demo": "npx tsx -r dotenv/config server/database/run-seed.ts",
+    "seed:layanan": "tsx server/database/seed-layanan-samples.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1161.0",

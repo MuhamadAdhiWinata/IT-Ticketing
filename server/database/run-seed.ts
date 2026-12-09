@@ -7,14 +7,16 @@ import { sql } from 'drizzle-orm';
 import { db } from './client';
 import { seedRbac } from '../services/rbac';
 import { seedSlaMaster } from '../services/sla-master';
+import { seedOptionMaster } from '../services/option-master';
+import { seedLayanan, seedPhaseHistory } from '../services/layanan-seed';
 import {
-  companies, divisions, users, companySettings, categories, projectKendala, submodules, vendors,
+  companies, divisions, users, companySettings, projectKendala, submodules, vendors,
   tickets, ticketMembers, worklogs, comments, internalNotes, files, worklogFiles, commentFiles,
-  auditLogs, notifications, userPreferences, dutySchedules,
+  auditLogs, notifications, userPreferences, dutySchedules, ticketPhaseLog, userLayanan,
 } from './schema';
 import { nowDbUtc } from '../../utils/utcTime';
 
-// Seeder rujukan: setiap tabel terisi, setiap status tiket (DRAFT/PROCESS/DELEGASI/SELESAI)
+// Seeder rujukan: setiap tabel terisi (termasuk user_layanan), setiap status tiket (DRAFT/PROCESS/DELEGASI/SELESAI)
 // dan tiap jenis delegasi punya contoh. ID sengaja tetap supaya seed ulang menghasilkan data identik.
 // mcp_tokens & mcp_idempotency sengaja tidak diisi: token berisi rahasia dan dibuat pemilik lewat menu Token MCP.
 
@@ -75,10 +77,10 @@ const VENDORS = [
 ];
 
 // ── Tiket ──
-type TicketIn = typeof tickets.$inferInsert;
+type TicketIn = typeof tickets.$inferInsert & { category: string; seedPhase: string; seedAck?: string | null; seedWait?: string | null; seedEnd?: string | null };
 function ticket(t: {
   id: string; no: string; title: string; description: string; category: string; projectKendala: string;
-  submodule?: string; location: string; priority: string; status: string; requester: string; assignee?: string;
+  submodule?: string; location: string; priority: string; seedPhase: string; requester: string; assignee?: string;
   createdAt: string; issued?: string; started?: string; completed?: string; createdBy?: string;
 } & Partial<TicketIn>): TicketIn {
   const { no, requester, assignee, issued, started, completed, createdBy, ...rest } = t;
@@ -100,10 +102,10 @@ function ticket(t: {
     requestedBy: requester,
     requestedByDept: user(requester).department,
     assignedTo: assignee ?? null,
-    ticketNumber: no,
+    ticketNumber: `${LAYANAN_PRESETS.find(p => p.name === t.category)!.prefix}-${no.split('-').at(-1)}`,
     issuedAt: issued ?? null,
     processStartedAt: started ?? null,
-    completedAt: completed ?? null,
+    seedEnd: completed ?? null,
   };
 }
 
@@ -112,14 +114,14 @@ const BASE_TICKETS: TicketIn[] = [
     id: 'TCK-202609-001', no: 'TIKSP-100001', title: 'Printer Lantai 2 Kehabisan Tinta',
     description: 'Printer EPSON L3150 tidak dapat mencetak invoice akhir bulan.',
     category: 'Support IT', projectKendala: 'Printer & Mesin Fotokopi', location: 'Gedung A, Lantai 2 - Ruang Finance',
-    priority: 'HIGH', status: 'PROCESS', requester: 'USR-001', assignee: 'IT-001',
+    priority: 'HIGH', seedPhase: 'Dikerjakan', requester: 'USR-001', assignee: 'IT-001',
     createdAt: ts('2026-09-01', '09:00:00'), issued: ts('2026-09-01', '09:05:00'), started: ts('2026-09-01', '09:15:00'),
   }),
   ticket({
-    id: 'TCK-202609-002', no: 'TIKPG-200001', title: 'Gagal Login ERP SAP',
+    id: 'TCK-202609-002', no: '200001', title: 'Gagal Login ERP SAP',
     description: 'Akun terkunci setelah salah memasukkan password tiga kali.',
     category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop', submodule: 'Modul Payroll', location: 'Gedung A, Lantai 3',
-    priority: 'CRITICAL', status: 'SELESAI', requester: 'USR-001', assignee: 'IT-002',
+    priority: 'CRITICAL', seedPhase: 'Selesai', requester: 'USR-001', assignee: 'IT-002',
     solutionType: 'PERBAIKAN_KODE', resolutionSummary: 'Akun di-unlock dan kebijakan lockout diperbarui.',
     createdAt: ts('2026-09-02', '13:50:00'), issued: ts('2026-09-02', '14:02:00'), started: ts('2026-09-02', '14:05:00'), completed: ts('2026-09-02', '14:45:00'),
   }),
@@ -127,29 +129,29 @@ const BASE_TICKETS: TicketIn[] = [
     id: 'TCK-202609-003', no: 'TIKSP-100002', title: 'Wifi Boardroom Drop',
     description: 'Access point sering disconnect saat video conference.',
     category: 'Support IT', projectKendala: 'Koneksi Wifi & Jaringan Kantor', location: 'Gedung Utama, Lantai 5 - Boardroom',
-    priority: 'HIGH', status: 'DELEGASI', requester: 'USR-002', assignee: 'IT-003',
+    priority: 'HIGH', seedPhase: 'Dikerjakan', requester: 'USR-002', assignee: 'IT-003',
     createdAt: ts('2026-09-03', '08:30:00'), issued: ts('2026-09-03', '08:35:00'), started: ts('2026-09-03', '08:50:00'),
     delegationType: 'DELEGASI_VENDOR', vendorId: 'VND-001', vendorName: 'PT Telkom Indonesia', referenceNo: 'TLK-WO-8821',
     delegationNotes: 'Firmware controller perlu dianalisis vendor; teknisi dijadwalkan hari Kamis.', delegatedAt: ts('2026-09-03', '10:20:00'),
   }),
   ticket({
-    id: 'TCK-202609-004', no: 'TIKPG-200002', title: 'Request Lisensi Figma',
+    id: 'TCK-202609-004', no: '200002', title: 'Request Lisensi Figma',
     description: 'Lisensi untuk 2 staf UI/UX.',
     category: 'IT Programmer', projectKendala: 'Development Aplikasi / Sistem Baru', location: 'Gedung B, Lantai 1',
-    priority: 'LOW', status: 'DRAFT', requester: 'USR-003', createdAt: ts('2026-09-04', '10:00:00'),
+    priority: 'LOW', seedPhase: 'Diakui', requester: 'USR-003', createdAt: ts('2026-09-04', '10:00:00'),
   }),
   ticket({
-    id: 'TCK-202609-005', no: 'TIKPG-200003', title: 'DB Payroll High CPU',
+    id: 'TCK-202609-005', no: '200003', title: 'DB Payroll High CPU',
     description: 'Utilisasi memory server database payroll mencapai 96%.',
     category: 'IT Programmer', projectKendala: 'Pengelolaan Database dan Backup Sistem ERP', location: 'Server Room',
-    priority: 'CRITICAL', status: 'PROCESS', requester: 'ADMIN-001', assignee: 'IT-004',
+    priority: 'CRITICAL', seedPhase: 'Dikerjakan', requester: 'ADMIN-001', assignee: 'IT-004',
     createdAt: ts('2026-09-05', '07:50:00'), issued: ts('2026-09-05', '07:55:00'), started: ts('2026-09-05', '08:00:00'),
   }),
   ticket({
     id: 'TCK-202609-006', no: 'TIKSP-100003', title: 'Monitor PC Bergaris',
     description: 'Monitor Dell muncul garis hijau vertikal.',
     category: 'Support IT', projectKendala: 'Hardware Laptop, PC & Monitor', location: 'Cabang Thamrin',
-    priority: 'MEDIUM', status: 'SELESAI', requester: 'USR-004', assignee: 'IT-001',
+    priority: 'MEDIUM', seedPhase: 'Selesai', requester: 'USR-004', assignee: 'IT-001',
     solutionType: 'SEMENTARA', resolutionSummary: 'Workaround via konfigurasi manual; perbaikan permanen dijadwalkan.', odooTaskUrl: 'https://odoo.example.com/web#id=1042&model=project.task', techDebtUrl: 'https://odoo.example.com/web#id=1043&model=project.task',
     createdAt: ts('2026-09-06', '10:00:00'), issued: ts('2026-09-06', '10:05:00'), started: ts('2026-09-06', '10:20:00'), completed: ts('2026-09-06', '11:45:00'),
   }),
@@ -157,36 +159,36 @@ const BASE_TICKETS: TicketIn[] = [
     id: 'TCK-202609-007', no: 'TIKSP-100004', title: 'Email Tidak Bisa Kirim',
     description: 'Muncul error 550 Relay saat mengirim email ke alamat eksternal.',
     category: 'Support IT', projectKendala: 'Email Perusahaan & Office 365', submodule: 'Outlook Desktop Client', location: 'Gedung A, Lantai 4',
-    priority: 'HIGH', status: 'PROCESS', requester: 'USR-003', assignee: 'IT-002',
+    priority: 'HIGH', seedPhase: 'Dikerjakan', requester: 'USR-003', assignee: 'IT-002',
     createdAt: ts('2026-09-07', '13:00:00'), issued: ts('2026-09-07', '13:05:00'), started: ts('2026-09-07', '13:30:00'),
   }),
   ticket({
-    id: 'TCK-202609-008', no: 'TIKPG-200004', title: 'Instalasi ERP 10 User',
+    id: 'TCK-202609-008', no: '200004', title: 'Instalasi ERP 10 User',
     description: 'Client ERP untuk 10 staf baru divisi Purchasing.',
     category: 'IT Programmer', projectKendala: 'Release ERP Desktop Production', location: 'Gedung B, Lantai 2 - Purchasing',
-    priority: 'MEDIUM', status: 'PROCESS', requester: 'ADMIN-001', assignee: 'IT-002',
+    priority: 'MEDIUM', seedPhase: 'Dikerjakan', requester: 'ADMIN-001', assignee: 'IT-002',
     createdAt: ts('2026-09-08', '09:00:00'), issued: ts('2026-09-08', '09:00:00'), started: ts('2026-09-08', '09:30:00'),
   }),
   ticket({
     id: 'TCK-202609-009', no: 'TIKSP-100005', title: 'Lampu Ceiling Mati Ruang Rapat',
     description: 'Lampu LED di plafon ruang rapat mati total.',
     category: 'Support IT', projectKendala: 'CCTV & Keamanan Akses Fisik IT', location: 'Gedung Utama, Lantai 3 - Ruang Rapat',
-    priority: 'MEDIUM', status: 'SELESAI', requester: 'USR-002', assignee: 'IT-005',
+    priority: 'MEDIUM', seedPhase: 'Selesai', requester: 'USR-002', assignee: 'IT-005',
     solutionType: 'PERBAIKAN_KODE', resolutionSummary: 'Konfigurasi dikoreksi dan diverifikasi pengguna.',
     createdAt: ts('2026-09-09', '10:45:00'), issued: ts('2026-09-09', '10:50:00'), started: ts('2026-09-09', '11:20:00'), completed: ts('2026-09-09', '13:00:00'),
   }),
   ticket({
-    id: 'TCK-202609-010', no: 'TIKPG-200005', title: 'Bug Payroll ERP Web: Lembur Salah Hitung',
+    id: 'TCK-202609-010', no: '200005', title: 'Bug Payroll ERP Web: Lembur Salah Hitung',
     description: 'Total jam lembur karyawan shift malam terhitung kurang satu jam.',
     category: 'IT Programmer', projectKendala: 'Penanganan Bug ERP Web', location: 'Gedung Operasional, Lantai 1',
-    priority: 'CRITICAL', status: 'PROCESS', requester: 'USR-004', assignee: 'IT-005',
+    priority: 'CRITICAL', seedPhase: 'Dikerjakan', requester: 'USR-004', assignee: 'IT-005',
     createdAt: ts('2026-09-10', '08:30:00'), issued: ts('2026-09-10', '08:35:00'), started: ts('2026-09-10', '08:50:00'),
   }),
   ticket({
     id: 'TCK-202610-001', no: 'TIKSP-100006', title: 'Switch Lantai 3 Mati Total',
     description: 'Seluruh port switch lantai 3 tidak menyala sejak pagi.',
     category: 'Support IT', projectKendala: 'Kabel LAN & Wall Outlet', location: 'Gedung Operasional, Lantai 3',
-    priority: 'CRITICAL', status: 'DELEGASI', requester: 'USR-004', assignee: 'IT-003',
+    priority: 'CRITICAL', seedPhase: 'Dikerjakan', requester: 'USR-004', assignee: 'IT-003',
     createdAt: ts('2026-10-05', '09:00:00'), issued: ts('2026-10-05', '09:05:00'), started: ts('2026-10-05', '09:20:00'),
     delegationType: 'DELEGASI_TEKNISI', technicianName: 'Slamet Riyadi (Teknisi Kelistrikan Gedung)', referenceNo: 'WO-GDG-1015',
     delegationNotes: 'Dugaan catu daya panel rusak; ditangani teknisi gedung.', delegatedAt: ts('2026-10-05', '11:00:00'),
@@ -195,23 +197,23 @@ const BASE_TICKETS: TicketIn[] = [
     id: 'TCK-202610-002', no: 'TIKSP-100007', title: 'Scanner Dokumen Tidak Terdeteksi',
     description: 'Scanner lantai 1 tidak dikenali komputer setelah update Windows.',
     category: 'Support IT', projectKendala: 'Scanner & Digitalisasi Dokumen', location: 'Gedung A, Lantai 1 - Arsip',
-    priority: 'MEDIUM', status: 'PROCESS', requester: 'USR-001', assignee: 'IT-001',
+    priority: 'MEDIUM', seedPhase: 'Dikerjakan', requester: 'USR-001', assignee: 'IT-001',
     createdAt: ts('2026-10-08', '10:00:00'), issued: ts('2026-10-08', '10:05:00'), started: ts('2026-10-08', '10:30:00'),
     delegationType: 'DELEGASI_VENDOR', vendorId: 'VND-003', vendorName: 'CV Sinar Printer Service', referenceNo: 'SPS-2210-07',
     delegationNotes: 'Unit dibawa vendor untuk servis ADF.', delegatedAt: ts('2026-10-08', '13:00:00'),
     returnedAt: ts('2026-10-10', '15:00:00'), returnedNotes: 'Roller ADF diganti, unit sudah dikembalikan dan berfungsi.',
   }),
   ticket({
-    id: 'TCK-202610-003', no: 'TIKPG-200006', title: 'Laporan Penjualan Bulanan di ERP Web',
+    id: 'TCK-202610-003', no: '200006', title: 'Laporan Penjualan Bulanan di ERP Web',
     description: 'Butuh laporan penjualan per salesman yang bisa diekspor ke Excel.',
     category: 'IT Programmer', projectKendala: 'Permintaan Penambahan Fitur Baru ERP Web', location: 'Gedung B, Lantai 4 - Marketing',
-    priority: 'MEDIUM', status: 'DRAFT', requester: 'USR-003', createdBy: 'ADMIN-001', createdAt: ts('2026-10-12', '14:00:00'),
+    priority: 'MEDIUM', seedPhase: 'Ditriase', requester: 'USR-003', createdBy: 'ADMIN-001', createdAt: ts('2026-10-12', '14:00:00'),
   }),
   ticket({
-    id: 'TCK-202610-004', no: 'TIKPG-200007', title: 'Gagal Login ERP Berulang',
+    id: 'TCK-202610-004', no: '200007', title: 'Gagal Login ERP Berulang',
     description: 'Akun kembali terkunci dengan gejala sama seperti tiket sebelumnya.',
     category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop', submodule: 'Modul Payroll', location: 'Gedung A, Lantai 3',
-    priority: 'HIGH', status: 'SELESAI', requester: 'USR-001', assignee: 'IT-002', referencedTicketId: 'TCK-202609-002',
+    priority: 'HIGH', seedPhase: 'Selesai', requester: 'USR-001', assignee: 'IT-002', referencedTicketId: 'TCK-202609-002',
     solutionType: 'PERBAIKAN_KODE', resolutionSummary: 'Masalah berulang diselesaikan dengan perbaikan akar penyebab.', reopenCount: 1,
     createdAt: ts('2026-10-14', '09:00:00'), issued: ts('2026-10-14', '09:05:00'), started: ts('2026-10-14', '09:15:00'), completed: ts('2026-10-14', '10:30:00'),
   }),
@@ -219,7 +221,7 @@ const BASE_TICKETS: TicketIn[] = [
     id: 'TCK-202610-005', no: 'TIKSP-100008', title: 'Laptop Baru Staf HR Belum Terpasang Aplikasi',
     description: 'Dua laptop baru perlu Office, antivirus, dan VPN sebelum dipakai Senin.',
     category: 'Support IT', projectKendala: 'Instalasi Software Client & Driver', location: 'Gedung Utama, Lantai 2 - HR',
-    priority: 'LOW', status: 'PROCESS', requester: 'USR-002', assignee: 'IT-001',
+    priority: 'LOW', seedPhase: 'Dikerjakan', requester: 'USR-002', assignee: 'IT-001',
     createdAt: ts('2026-10-20', '08:00:00'), issued: ts('2026-10-20', '08:05:00'), started: ts('2026-10-20', '08:30:00'),
   }),
 ];
@@ -231,7 +233,7 @@ const PATCH: Record<string, Partial<TicketIn>> = {
   'TCK-202609-001': { ticketType: 'INSIDEN', impact: 'SEDANG', urgency: 'TINGGI', affectedScope: 'SATU_UNIT', workStatus: 'TERGANGGU', workaround: 'Mencetak lewat printer lantai 1', blockedBy: 'PIHAK_KETIGA', ...DUTY(ts('2026-09-01', '09:08:00')) },
   'TCK-202609-002': { ticketType: 'INSIDEN', impact: 'LUAS', urgency: 'TINGGI', workStatus: 'BERHENTI_TOTAL', odooTaskUrl: 'https://odoo.example.com/web#id=1001&model=project.task', closedAt: ts('2026-09-03', '08:00:00'), ...DUTY(ts('2026-09-02', '14:03:00')) },
   'TCK-202609-003': { ticketType: 'INSIDEN', impact: 'SEDANG', urgency: 'TINGGI', affectedScope: 'SATU_UNIT', workStatus: 'TERGANGGU', workaround: 'Rapat memakai jaringan kabel', blockedBy: 'PIHAK_KETIGA', ...DUTY(ts('2026-09-03', '08:40:00')) },
-  'TCK-202609-004': { acknowledgedAt: ts('2026-09-04', '10:30:00'), changeReason: null },
+  'TCK-202609-004': { seedAck: ts('2026-09-04', '10:30:00'), changeReason: null },
   'TCK-202609-005': { ticketType: 'INSIDEN', impact: 'LUAS', urgency: 'TINGGI', affectedScope: 'SEMUA_PENGGUNA', workStatus: 'BERHENTI_TOTAL', ...DUTY(ts('2026-09-05', '07:58:00')) },
   'TCK-202609-006': { ticketType: 'INSIDEN', impact: 'TERBATAS', urgency: 'TINGGI', workStatus: 'TERGANGGU', workaround: 'Memakai monitor cadangan' },
   'TCK-202609-007': { ticketType: 'INSIDEN', impact: 'SEDANG', urgency: 'TINGGI', workStatus: 'TERGANGGU', workaround: 'Kirim lewat webmail', blockedBy: 'LAINNYA', ...DUTY(ts('2026-09-07', '13:08:00')) },
@@ -240,8 +242,8 @@ const PATCH: Record<string, Partial<TicketIn>> = {
   'TCK-202609-010': { ticketType: 'INSIDEN', impact: 'LUAS', urgency: 'TINGGI', affectedScope: 'SATU_UNIT', workStatus: 'TERGANGGU', workaround: 'HR menghitung lembur manual di Excel', odooTaskUrl: 'https://odoo.example.com/web#id=1003&model=project.task', ...DUTY(ts('2026-09-10', '08:38:00')) },
   'TCK-202610-001': { ticketType: 'INSIDEN', impact: 'LUAS', urgency: 'TINGGI', affectedScope: 'SATU_UNIT', workStatus: 'BERHENTI_TOTAL', blockedBy: 'PIHAK_KETIGA', ...DUTY(ts('2026-10-05', '09:08:00')) },
   'TCK-202610-002': { ticketType: 'INSIDEN', impact: 'TERBATAS', urgency: 'TINGGI', workStatus: 'TERGANGGU', workaround: 'Scan lewat mesin fotokopi', blockedBy: 'PIHAK_KETIGA' },
-  'TCK-202610-003': { ticketType: 'PENGEMBANGAN', channel: 'PERCAKAPAN', acknowledgedAt: ts('2026-10-12', '14:30:00') },
-  'TCK-202610-004': { ticketType: 'INSIDEN', impact: 'SEDANG', urgency: 'TINGGI', workStatus: 'BERHENTI_TOTAL', changeReason: 'Berulang dari TIKPG-200001, urgensi dinaikkan', ...DUTY(ts('2026-10-14', '09:08:00')) },
+  'TCK-202610-003': { ticketType: 'PENGEMBANGAN', channel: 'PERCAKAPAN', seedAck: ts('2026-10-12', '14:30:00') },
+  'TCK-202610-004': { ticketType: 'INSIDEN', impact: 'SEDANG', urgency: 'TINGGI', workStatus: 'BERHENTI_TOTAL', changeReason: 'Kendala login berulang, urgensi dinaikkan', ...DUTY(ts('2026-10-14', '09:08:00')) },
   'TCK-202610-005': { ticketType: 'PL_AKSES', catalogItem: 'PL-01', isEvent: 0 },
 };
 
@@ -254,47 +256,47 @@ const EXTRA_TICKETS: TicketIn[] = [
     description: 'Koneksi wifi ruang ujian sering terputus sehingga peserta tryout harus login ulang.',
     expectedBehavior: 'Wifi stabil selama ujian berlangsung.',
     category: 'Support IT', projectKendala: 'Koneksi Wifi & Jaringan Kantor', location: 'Gedung B, Lantai 1 - Ruang Ujian',
-    priority: 'MEDIUM', status: 'DRAFT', requester: 'USR-002', createdAt: nov('09', '07:30:00'),
+    priority: 'MEDIUM', seedPhase: 'Baru', requester: 'USR-002', createdAt: nov('09', '07:30:00'),
     affectedScope: 'SATU_UNIT', workStatus: 'TERGANGGU', workaround: 'Peserta berpindah ke hotspot ponsel', isEvent: 1,
     evidenceSteps: `<ol><li>Hubungkan perangkat ke wifi <em>Ujian</em></li><li>Koneksi putus setelah 5-10 menit</li></ol><p>Tangkapan layar:</p><p><img src="${shot('Wifi Ujian terputus')}" alt="wifi terputus"></p>`,
   }),
   // Fase Diakui: dibuat PM atas nama PIC lewat percakapan
   ticket({
-    id: 'TCK-202611-002', no: 'TIKPG-200008', title: 'Rekap Absensi Bulan Oktober Tidak Muncul',
+    id: 'TCK-202611-002', no: '200008', title: 'Rekap Absensi Bulan Oktober Tidak Muncul',
     description: 'Laporan rekap absensi Oktober kosong untuk seluruh karyawan Holding.',
     expectedBehavior: 'Rekap absensi menampilkan data seluruh karyawan.',
     category: 'IT Programmer', projectKendala: 'Maintenance ERP Web', submodule: 'Modul Absensi', location: 'Gedung Operasional, Lantai 1',
-    priority: 'MEDIUM', status: 'DRAFT', requester: 'USR-004', createdBy: 'PM-001', createdAt: nov('09', '10:15:00'),
-    channel: 'PERCAKAPAN', affectedScope: 'SEMUA_PENGGUNA', workStatus: 'DAPAT_MENUNGGU', acknowledgedAt: nov('09', '10:40:00'),
+    priority: 'MEDIUM', seedPhase: 'Diakui', requester: 'USR-004', createdBy: 'PM-001', createdAt: nov('09', '10:15:00'),
+    channel: 'PERCAKAPAN', affectedScope: 'SEMUA_PENGGUNA', workStatus: 'DAPAT_MENUNGGU', seedAck: nov('09', '10:40:00'),
   }),
   // Fase Ditriase: Insiden P1 menunggu konfirmasi Duty Engineer (belum bisa diproses)
   ticket({
-    id: 'TCK-202611-003', no: 'TIKPG-200009', title: 'ERP Desktop Tidak Bisa Dibuka Semua Cabang',
+    id: 'TCK-202611-003', no: '200009', title: 'ERP Desktop Tidak Bisa Dibuka Semua Cabang',
     description: 'Aplikasi ERP desktop menampilkan error koneksi database di seluruh cabang.',
     expectedBehavior: 'ERP desktop dapat dibuka dan terhubung ke database.',
     category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop', location: 'Seluruh cabang',
-    priority: 'CRITICAL', status: 'DRAFT', requester: 'USR-001', assignee: 'IT-004', createdAt: nov('10', '07:45:00'),
-    affectedScope: 'SEMUA_PENGGUNA', workStatus: 'BERHENTI_TOTAL', acknowledgedAt: nov('10', '07:50:00'),
+    priority: 'CRITICAL', seedPhase: 'Ditriase', requester: 'USR-001', assignee: 'IT-004', createdAt: nov('10', '07:45:00'),
+    affectedScope: 'SEMUA_PENGGUNA', workStatus: 'BERHENTI_TOTAL', seedAck: nov('10', '07:50:00'),
     ticketType: 'INSIDEN', impact: 'LUAS', urgency: 'TINGGI',
   }),
   // Fase Ditriase: PL: Data dengan persetujuan PIC
   ticket({
-    id: 'TCK-202611-004', no: 'TIKPG-200010', title: 'Koreksi Data Stok Gudang Akhir Oktober',
+    id: 'TCK-202611-004', no: '200010', title: 'Koreksi Data Stok Gudang Akhir Oktober',
     description: 'Selisih stok sistem dan fisik 12 item, perlu koreksi data langsung di database.',
     expectedBehavior: 'Stok sistem sama dengan stok fisik.',
     category: 'IT Programmer', projectKendala: 'Pengelolaan Database dan Backup Sistem ERP', location: 'Gudang Pusat',
-    priority: 'MEDIUM', status: 'DRAFT', requester: 'USR-004', assignee: 'IT-005', createdAt: nov('06', '13:00:00'),
-    affectedScope: 'SATU_UNIT', workStatus: 'DAPAT_MENUNGGU', acknowledgedAt: nov('06', '13:20:00'),
+    priority: 'MEDIUM', seedPhase: 'Ditriase', requester: 'USR-004', assignee: 'IT-005', createdAt: nov('06', '13:00:00'),
+    affectedScope: 'SATU_UNIT', workStatus: 'DAPAT_MENUNGGU', seedAck: nov('06', '13:20:00'),
     ticketType: 'PL_DATA', catalogItem: 'PL-04', dataApprovalNote: 'Persetujuan PIC data (Putri Amelia) via email 06 Nov 2026, daftar 12 item terlampir.',
   }),
   // Fase Dikerjakan: Permintaan Pengembangan dengan tautan Odoo
   ticket({
-    id: 'TCK-202611-005', no: 'TIKPG-200011', title: 'Tambah Kolom Diskon Pada Laporan Penjualan',
+    id: 'TCK-202611-005', no: '200011', title: 'Tambah Kolom Diskon Pada Laporan Penjualan',
     description: 'Laporan penjualan perlu kolom diskon per item.',
     expectedBehavior: 'Laporan menampilkan kolom diskon per item.',
     category: 'IT Programmer', projectKendala: 'Permintaan Penambahan Fitur Baru ERP Web', location: 'Gedung B, Lantai 4 - Marketing',
-    priority: 'LOW', status: 'PROCESS', requester: 'USR-003', assignee: 'IT-002', createdAt: nov('03', '09:00:00'),
-    issued: nov('03', '09:10:00'), started: nov('04', '08:30:00'), acknowledgedAt: nov('03', '09:30:00'), acceptedAt: nov('04', '08:20:00'),
+    priority: 'LOW', seedPhase: 'Dikerjakan', requester: 'USR-003', assignee: 'IT-002', createdAt: nov('03', '09:00:00'),
+    issued: nov('03', '09:10:00'), started: nov('04', '08:30:00'), seedAck: nov('03', '09:30:00'), acceptedAt: nov('04', '08:20:00'),
     ticketType: 'PENGEMBANGAN', odooTaskUrl: 'https://odoo.example.com/web#id=1101&model=project.task',
   }),
   // Fase Menunggu Pemohon (mulai tercatat, belum berakhir)
@@ -303,66 +305,66 @@ const EXTRA_TICKETS: TicketIn[] = [
     description: 'Staf baru ingin tahu cara membuat tanda tangan otomatis di Outlook.',
     expectedBehavior: 'Tanda tangan muncul otomatis di email baru.',
     category: 'Support IT', projectKendala: 'Email Perusahaan & Office 365', submodule: 'Outlook Desktop Client', location: 'Gedung Utama, Lantai 2 - HR',
-    priority: 'LOW', status: 'PROCESS', requester: 'USR-002', assignee: 'IT-001', createdAt: nov('05', '10:00:00'),
-    issued: nov('05', '10:05:00'), started: nov('05', '10:30:00'), acknowledgedAt: nov('05', '10:10:00'), acceptedAt: nov('05', '10:25:00'),
-    ticketType: 'PERTANYAAN', waitingStartedAt: nov('05', '11:00:00'), submittedBy: 'Budi Santoso',
+    priority: 'LOW', seedPhase: 'Dikerjakan', requester: 'USR-002', assignee: 'IT-001', createdAt: nov('05', '10:00:00'),
+    issued: nov('05', '10:05:00'), started: nov('05', '10:30:00'), seedAck: nov('05', '10:10:00'), acceptedAt: nov('05', '10:25:00'),
+    ticketType: 'PERTANYAAN', submittedBy: 'Budi Santoso',
     solutionType: 'PANDUAN', resolutionSummary: 'Dikirim langkah membuat tanda tangan otomatis di Outlook (File > Options > Mail > Signatures).',
   }),
   // Fase Dikerjakan: Proyek Baru tertahan rilis
   ticket({
-    id: 'TCK-202611-007', no: 'TIKPG-200012', title: 'Portal Karyawan Versi Mobile',
+    id: 'TCK-202611-007', no: '200012', title: 'Portal Karyawan Versi Mobile',
     description: 'Usulan portal karyawan versi mobile untuk pengajuan cuti.',
     expectedBehavior: 'Karyawan dapat mengajukan cuti lewat ponsel.',
     category: 'IT Programmer', projectKendala: 'Development Aplikasi / Sistem Baru', submodule: 'Portal Karyawan', location: 'Gedung Utama, Lantai 2 - HR',
-    priority: 'LOW', status: 'PROCESS', requester: 'USR-002', assignee: 'IT-004', createdAt: nov('02', '09:00:00'),
-    issued: nov('02', '09:10:00'), started: nov('04', '09:00:00'), acknowledgedAt: nov('02', '09:30:00'), acceptedAt: nov('04', '08:50:00'),
+    priority: 'LOW', seedPhase: 'Dikerjakan', requester: 'USR-002', assignee: 'IT-004', createdAt: nov('02', '09:00:00'),
+    issued: nov('02', '09:10:00'), started: nov('04', '09:00:00'), seedAck: nov('02', '09:30:00'), acceptedAt: nov('04', '08:50:00'),
     ticketType: 'PROYEK_BARU', blockedBy: 'RILIS', odooTaskUrl: 'https://odoo.example.com/web#id=1102&model=project.task',
   }),
   // Hasil Dialihkan: tiap tujuan pengalihan
   ticket({
-    id: 'TCK-202611-008', no: 'TIKPG-200013', title: 'Printer Label Gudang Tidak Mencetak',
+    id: 'TCK-202611-008', no: '200013', title: 'Printer Label Gudang Tidak Mencetak',
     description: 'Printer label di gudang tidak mencetak, dilaporkan lewat kanal programmer.',
     expectedBehavior: 'Printer label mencetak normal.',
     category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop', location: 'Gudang Pusat',
-    priority: 'LOW', status: 'SELESAI', requester: 'USR-003', createdAt: nov('03', '14:00:00'), issued: nov('03', '14:05:00'), completed: nov('03', '14:30:00'),
-    acknowledgedAt: nov('03', '14:15:00'), ticketType: 'DI_LUAR_LAYANAN', transferTarget: 'IT_SUPPORT',
+    priority: 'LOW', seedPhase: 'Selesai', requester: 'USR-003', createdAt: nov('03', '14:00:00'), issued: nov('03', '14:05:00'), completed: nov('03', '14:30:00'),
+    seedAck: nov('03', '14:15:00'), ticketType: 'DI_LUAR_LAYANAN', transferTarget: 'IT_SUPPORT',
     changeReason: 'Masalah perangkat keras, bukan aplikasi',
   }),
   ticket({
-    id: 'TCK-202611-009', no: 'TIKPG-200014', title: 'ERP Desktop Tidak Bisa Dibuka (Cabang Thamrin)',
+    id: 'TCK-202611-009', no: '200014', title: 'ERP Desktop Tidak Bisa Dibuka (Cabang Thamrin)',
     description: 'ERP desktop di cabang Thamrin menampilkan error koneksi database.',
     expectedBehavior: 'ERP desktop dapat dibuka.',
     category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop', location: 'Cabang Thamrin',
-    priority: 'CRITICAL', status: 'SELESAI', requester: 'USR-004', createdAt: nov('10', '08:00:00'), issued: nov('10', '08:02:00'), completed: nov('10', '08:20:00'),
-    acknowledgedAt: nov('10', '08:10:00'), ticketType: 'INSIDEN', impact: 'LUAS', urgency: 'TINGGI', ...DUTY(nov('10', '08:12:00')),
+    priority: 'CRITICAL', seedPhase: 'Selesai', requester: 'USR-004', createdAt: nov('10', '08:00:00'), issued: nov('10', '08:02:00'), completed: nov('10', '08:20:00'),
+    seedAck: nov('10', '08:10:00'), ticketType: 'INSIDEN', impact: 'LUAS', urgency: 'TINGGI', ...DUTY(nov('10', '08:12:00')),
     transferTarget: 'DUPLIKAT', referencedTicketId: 'TCK-202611-003',
   }),
   ticket({
-    id: 'TCK-202611-010', no: 'TIKPG-200015', title: 'Tambah Fitur Persetujuan Cuti Bertingkat',
+    id: 'TCK-202611-010', no: '200015', title: 'Tambah Fitur Persetujuan Cuti Bertingkat',
     description: 'Permintaan alur persetujuan cuti dua tingkat.',
     expectedBehavior: 'Cuti disetujui atasan lalu HR.',
     category: 'IT Programmer', projectKendala: 'Permintaan Penambahan Fitur Baru ERP Web', location: 'Gedung Utama, Lantai 2 - HR',
-    priority: 'LOW', status: 'SELESAI', requester: 'USR-001', createdAt: nov('04', '11:00:00'), issued: nov('04', '11:05:00'), completed: nov('04', '11:40:00'),
-    acknowledgedAt: nov('04', '11:15:00'), ticketType: 'PENGEMBANGAN', transferTarget: 'PEMILIK_PP',
+    priority: 'LOW', seedPhase: 'Selesai', requester: 'USR-001', createdAt: nov('04', '11:00:00'), issued: nov('04', '11:05:00'), completed: nov('04', '11:40:00'),
+    seedAck: nov('04', '11:15:00'), ticketType: 'PENGEMBANGAN', transferTarget: 'PEMILIK_PP',
   }),
   ticket({
-    id: 'TCK-202611-011', no: 'TIKPG-200016', title: 'Integrasi ERP dengan Sistem Kantor Pusat',
+    id: 'TCK-202611-011', no: '200016', title: 'Integrasi ERP dengan Sistem Kantor Pusat',
     description: 'Usulan integrasi data ERP cabang ke sistem pusat.',
     expectedBehavior: 'Data cabang tersinkron ke pusat.',
     category: 'IT Programmer', projectKendala: 'Integrasi API & Webhook Eksternal', submodule: 'Modul Integrasi Payment Gateway', location: 'Gedung Utama, Lantai 6',
-    priority: 'LOW', status: 'SELESAI', requester: 'USR-004', createdAt: nov('04', '15:00:00'), issued: nov('04', '15:05:00'), completed: nov('04', '15:35:00'),
-    acknowledgedAt: nov('04', '15:15:00'), ticketType: 'PROYEK_BARU', transferTarget: 'PIMPINAN_HO',
+    priority: 'LOW', seedPhase: 'Selesai', requester: 'USR-004', createdAt: nov('04', '15:00:00'), issued: nov('04', '15:05:00'), completed: nov('04', '15:35:00'),
+    seedAck: nov('04', '15:15:00'), ticketType: 'PROYEK_BARU', transferTarget: 'PIMPINAN_HO',
     changeReason: 'Butuh keputusan anggaran pimpinan HO',
   }),
   // Hasil Ditutup: solusi Data atau Konfigurasi
   ticket({
-    id: 'TCK-202611-012', no: 'TIKPG-200017', title: 'Tambah Akses Modul Inventory untuk Staf Gudang',
+    id: 'TCK-202611-012', no: '200017', title: 'Tambah Akses Modul Inventory untuk Staf Gudang',
     description: 'Dua staf gudang baru perlu akses modul Inventory.',
     expectedBehavior: 'Staf gudang dapat membuka modul Inventory.',
     category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop', submodule: 'Modul Inventory', location: 'Gudang Pusat',
-    priority: 'LOW', status: 'SELESAI', requester: 'USR-004', assignee: 'IT-002', createdAt: nov('02', '08:00:00'),
+    priority: 'LOW', seedPhase: 'Selesai', requester: 'USR-004', assignee: 'IT-002', createdAt: nov('02', '08:00:00'),
     issued: nov('02', '08:05:00'), started: nov('02', '08:30:00'), completed: nov('02', '09:10:00'),
-    acknowledgedAt: nov('02', '08:10:00'), acceptedAt: nov('02', '08:25:00'), closedAt: nov('03', '08:00:00'),
+    seedAck: nov('02', '08:10:00'), acceptedAt: nov('02', '08:25:00'), closedAt: nov('03', '08:00:00'),
     ticketType: 'PL_AKSES', catalogItem: 'PL-05', solutionType: 'DATA_KONFIGURASI', resolutionSummary: 'Hak akses modul Inventory ditambahkan untuk dua akun staf gudang.',
   }),
   // Hasil Selesai: solusi Panduan
@@ -371,29 +373,66 @@ const EXTRA_TICKETS: TicketIn[] = [
     description: 'Staf bingung mengatur printer default setelah pindah meja.',
     expectedBehavior: 'Dokumen otomatis tercetak di printer terdekat.',
     category: 'Support IT', projectKendala: 'Printer & Mesin Fotokopi', location: 'Gedung A, Lantai 2',
-    priority: 'LOW', status: 'SELESAI', requester: 'USR-001', assignee: 'IT-001', createdAt: nov('04', '10:00:00'),
+    priority: 'LOW', seedPhase: 'Selesai', requester: 'USR-001', assignee: 'IT-001', createdAt: nov('04', '10:00:00'),
     issued: nov('04', '10:05:00'), started: nov('04', '10:15:00'), completed: nov('04', '10:30:00'),
-    acknowledgedAt: nov('04', '10:08:00'), acceptedAt: nov('04', '10:12:00'),
+    seedAck: nov('04', '10:08:00'), acceptedAt: nov('04', '10:12:00'),
     ticketType: 'PERTANYAAN', solutionType: 'PANDUAN', resolutionSummary: 'Dikirim panduan langkah mengatur printer default lewat Settings > Printers.',
   }),
+  // Software, fase Menunggu Pemohon (menjeda SLA): hasil sudah dikirim, pemohon belum mengecek
+  ticket({
+    id: 'TCK-202611-014', no: '200018', title: 'Perbaikan Format Cetak Slip Gaji',
+    description: 'Slip gaji ERP Desktop terpotong di sisi kanan saat dicetak.',
+    expectedBehavior: 'Slip gaji tercetak utuh satu halaman.',
+    category: 'IT Programmer', projectKendala: 'Penanganan Bug ERP Desktop', submodule: 'Modul Payroll', location: 'Gedung A, Lantai 3 - HR',
+    priority: 'MEDIUM', seedPhase: 'Menunggu Pemohon', requester: 'USR-002', assignee: 'IT-002', createdAt: nov('11', '08:00:00'),
+    issued: nov('11', '08:05:00'), started: nov('11', '08:40:00'), seedAck: nov('11', '08:10:00'), acceptedAt: nov('11', '08:30:00'),
+    ticketType: 'INSIDEN', impact: 'SEDANG', urgency: 'SEDANG', seedWait: nov('11', '13:00:00'), submittedBy: 'Andi Pratama',
+    solutionType: 'PERBAIKAN_KODE', resolutionSummary: 'Margin template slip gaji dikoreksi; sudah dirilis ke dev trial untuk dicek HR.',
+  }),
+  // Pengadaan: fase Baru
+  ticket({
+    id: 'TCK-202611-015', no: 'TIKPD-100001', title: 'Pengadaan 5 Unit Laptop Staf Marketing',
+    description: 'Permintaan pengadaan 5 unit laptop untuk staf marketing baru, spesifikasi terlampir di catatan.',
+    expectedBehavior: 'Laptop diterima sebelum 15 Desember.',
+    category: 'Pengadaan', projectKendala: 'Pengadaan Perangkat', location: 'Gedung Utama, Lantai 4 - Marketing',
+    priority: 'MEDIUM', seedPhase: 'Baru', requester: 'USR-003', createdAt: nov('12', '09:30:00'),
+  }),
+  // Pengadaan: fase Dikerjakan, ada lampiran dan catatan
+  ticket({
+    id: 'TCK-202611-016', no: 'TIKPD-100002', title: 'Perpanjangan Lisensi Antivirus 100 Pengguna',
+    description: 'Lisensi antivirus berakhir akhir bulan; mohon proses perpanjangan untuk 100 pengguna.',
+    expectedBehavior: 'Lisensi aktif tanpa jeda.',
+    category: 'Pengadaan', projectKendala: 'Pengadaan Lisensi', location: 'Gedung Utama, Lantai 1',
+    priority: 'HIGH', seedPhase: 'Dikerjakan', requester: 'USR-001', assignee: 'IT-004', createdAt: nov('09', '09:00:00'),
+    issued: nov('09', '09:05:00'), started: nov('10', '09:00:00'), seedAck: nov('09', '09:30:00'), acceptedAt: nov('10', '08:50:00'),
+  }),
 ];
+
+const presetOf = (t: { category: string }) => LAYANAN_PRESETS.find(p => p.name === t.category)!;
+function historyOf(t: TicketIn) {
+  const visits: [string, string][] = [['Baru', t.createdAt]];
+  if (t.seedAck) visits.push(['Diakui', t.seedAck]);
+  if (t.ticketType && presetOf(t).code === 'SW') visits.push(['Ditriase', addMin(t.seedAck ?? t.createdAt, 10)]);
+  if (t.processStartedAt) visits.push(['Dikerjakan', t.processStartedAt]);
+  if (t.seedWait) visits.push(['Menunggu Pemohon', t.seedWait]);
+  if (visits.at(-1)![0] !== t.seedPhase) visits.push([t.seedPhase, t.seedEnd ?? visits.at(-1)![1]]);
+  return seedPhaseHistory(t.id, t.category, visits);
+}
 
 const TICKETS: TicketIn[] = [
   ...BASE_TICKETS.map((t): TicketIn => ({
     ...t,
     // Tiket lama: diakui 3 menit dan diterima Pelaksana 8 menit setelah terbit.
-    acknowledgedAt: t.issuedAt ? addMin(t.issuedAt, 3) : null,
+    seedAck: t.issuedAt ? addMin(t.issuedAt, 3) : null,
     acceptedAt: t.issuedAt && t.assignedTo ? addMin(t.issuedAt, 8) : null,
     ...(PATCH[t.id] ?? {}),
   })),
   ...EXTRA_TICKETS,
 ].map((t): TicketIn => ({
   ...t,
-  triagedAt: t.ticketType ? addMin(t.acknowledgedAt ?? t.createdAt, 10) : null,
-  // Selesai pertama = penyelesaian asli (Dialihkan bukan penyelesaian); tiket Insiden dinilai kelengkapannya oleh PM.
-  firstCompletedAt: t.completedAt && !t.transferTarget ? t.completedAt : null,
+  outcome: t.seedPhase === 'Selesai' ? t.transferTarget ? 'Dialihkan' : t.closedAt ? 'Ditutup' : 'Selesai' : null,
   dataComplete: t.ticketType === 'INSIDEN' ? 'YA' : null,
-}));
+})).map((t): TicketIn => { const { categoryId, phaseId } = historyOf(t); return { ...t, categoryId, phaseId }; });
 
 // Riwayat audit diturunkan dari data tiket agar selalu cocok dengan status dan timestamp-nya.
 function auditRows() {
@@ -409,17 +448,16 @@ function auditRows() {
     if (t.processStartedAt) add(id, 'TAHAP_START_WORK_SELESAI', t.assignedTo!, t.processStartedAt, 'DRAFT -> PROCESS');
     if (t.delegatedAt) add(id, 'TAHAP_DELEGATION_SELESAI', t.assignedTo!, t.delegatedAt, 'PROCESS -> DELEGASI', t.delegationNotes ?? undefined);
     if (t.returnedAt) add(id, 'STATUS_DIUBAH', t.assignedTo!, t.returnedAt, 'DELEGASI -> PROCESS', t.returnedNotes ?? undefined);
-    if (t.completedAt && !t.transferTarget) add(id, 'TAHAP_IN_PROGRESS_SELESAI', t.assignedTo ?? 'PM-001', t.completedAt, 'PROCESS -> SELESAI');
+    if (t.seedEnd && !t.transferTarget) add(id, 'TIKET_DISELESAIKAN', t.assignedTo ?? 'PM-001', t.seedEnd, 'Selesai');
   }
   // Aksi triase/eksekusi, urut sesuai kolom tiket.
   for (const t of TICKETS) {
     const id = t.id;
-    if (t.acknowledgedAt) add(id, 'TIKET_DIAKUI', 'IT-001', t.acknowledgedAt);
-    if (t.triagedAt) add(id, 'TRIASE_DIMULAI', 'PM-001', t.triagedAt);
-    if (t.ticketType) add(id, t.transferTarget ? 'TIKET_DIALIHKAN' : 'TIKET_DITRIASE', 'PM-001', addMin(t.acknowledgedAt ?? t.createdAt, 10), t.transferTarget ?? 'ticketType', t.changeReason ?? undefined);
+    if (t.seedAck) add(id, 'TIKET_DIAKUI', adminOf(presetOf(t).code), t.seedAck);
+    if (t.ticketType) add(id, t.transferTarget ? 'TIKET_DIALIHKAN' : 'TIKET_DITRIASE', 'PM-001', addMin(t.seedAck ?? t.createdAt, 10), t.transferTarget ?? 'ticketType', t.changeReason ?? undefined);
     if (t.dutyConfirmedAt) add(id, 'KONFIRMASI_DUTY_ENGINEER', 'DE-001', t.dutyConfirmedAt, `Dikonfirmasi ${t.dutyConfirmedBy}`);
     if (t.acceptedAt && t.assignedTo) add(id, 'TIKET_DITERIMA', t.assignedTo, t.acceptedAt);
-    if (t.waitingStartedAt) add(id, 'MENUNGGU_PEMOHON_MULAI', t.assignedTo ?? 'IT-001', t.waitingStartedAt);
+    if (t.seedWait) add(id, 'MENUNGGU_PEMOHON_MULAI', t.assignedTo ?? 'IT-001', t.seedWait);
     if (t.closedAt) add(id, 'TIKET_DITUTUP', 'PM-001', t.closedAt);
   }
   return rows;
@@ -439,6 +477,7 @@ const MEMBERS: [string, string][] = [
   ['TCK-202611-003', 'IT-004'], ['TCK-202611-004', 'IT-005'], ['TCK-202611-005', 'IT-002'],
   ['TCK-202611-006', 'IT-001'], ['TCK-202611-007', 'IT-004'], ['TCK-202611-012', 'IT-002'],
   ['TCK-202611-013', 'IT-001'],
+  ['TCK-202611-014', 'IT-002'], ['TCK-202611-016', 'IT-004'],
 ];
 
 // ── Worklog (HTML dari editor Tiptap) ──
@@ -462,6 +501,8 @@ const WORKLOGS: [string, string, string, string, string, string, string, string]
   ['WL-016', 'TCK-202610-002', 'Dikerjakan', 'IT-001', '2026-10-08', '13:00', '13:00', '<p>Unit dikirim ke CV Sinar Printer Service, ref <code>SPS-2210-07</code>.</p>'],
   ['WL-017', 'TCK-202610-004', 'Dikerjakan', 'IT-002', '2026-10-14', '09:15', '10:20', '<p>Penyebab: <strong>sesi SAP GUI lama</strong> di PC user masih mencoba login dengan password lama. Sesi dimatikan dan konfigurasi tersimpan dihapus.</p>'],
   ['WL-018', 'TCK-202610-005', 'Dikerjakan', 'IT-001', '2026-10-20', '08:30', '09:30', '<p>Laptop pertama selesai (Office, antivirus, VPN). Laptop kedua menunggu lisensi.</p>'],
+  ['WL-019', 'TCK-202611-014', 'Dikerjakan', 'IT-002', '2026-11-11', '08:40', '12:30', '<p>Margin template slip gaji dikoreksi, uji cetak di tiga printer berhasil.</p>'],
+  ['WL-020', 'TCK-202611-016', 'Dikerjakan', 'IT-004', '2026-11-10', '09:00', '10:00', '<p>Meminta penawaran perpanjangan ke vendor antivirus; menunggu dokumen penawaran.</p>'],
 ];
 
 // ── Komentar diskusi User ↔ IT ──
@@ -480,7 +521,7 @@ const COMMENTS: [string, string, string, string, string][] = [
   ['CMT-011', 'TCK-202609-007', 'IT-002', ts('2026-09-07', '13:40:00'), '<p>Terima kasih, error sudah terbaca. IP client perlu didaftarkan ke relay dulu, estimasi sore ini.</p>'],
   ['CMT-012', 'TCK-202609-010', 'USR-004', ts('2026-09-10', '08:40:00'), '<p>Lembur shift malam tanggal 8 dan 9 kurang <strong>1 jam</strong> dari absensi mesin.</p>'],
   ['CMT-013', 'TCK-202609-010', 'IT-005', ts('2026-09-10', '09:00:00'), '<p>Bug sudah ditemukan di perhitungan lintas tengah malam. Perbaikan diuji dulu sebelum rilis.</p>'],
-  ['CMT-014', 'TCK-202610-004', 'USR-001', ts('2026-10-14', '09:10:00'), '<p>Masalahnya sama dengan tiket sebelumnya (TIKPG-200001).</p>'],
+  ['CMT-014', 'TCK-202610-004', 'USR-001', ts('2026-10-14', '09:10:00'), '<p>Masalahnya sama dengan tiket login sebelumnya.</p>'],
   ['CMT-015', 'TCK-202610-004', 'IT-002', ts('2026-10-14', '10:25:00'), '<p>Penyebabnya sesi SAP GUI lama di PC Anda. Sudah dibersihkan, seharusnya tidak terulang.</p>'],
 ];
 
@@ -489,6 +530,7 @@ const INTERNAL_NOTES: [string, string, string, string, string][] = [
   ['INT-002', 'TCK-202609-005', 'IT-004', ts('2026-09-05', '09:20:00'), 'Query laporan payroll berjalan tanpa index pada kolom tanggal. Usulkan index di maintenance window berikutnya.'],
   ['INT-003', 'TCK-202609-010', 'IT-005', ts('2026-09-10', '09:10:00'), 'Perbaikan ikut rilis dev trial Jumat; production menunggu persetujuan HR.'],
   ['INT-004', 'TCK-202610-002', 'IT-001', ts('2026-10-10', '15:10:00'), 'Vendor mengganti roller ADF tanpa biaya (garansi). Simpan berita acara.'],
+  ['INT-005', 'TCK-202611-016', 'IT-004', ts('2026-11-10', '10:10:00'), 'Anggaran antivirus tahun ini sudah disetujui; tinggal menunggu penawaran final dari vendor.'],
 ];
 
 // ── Berkas ──
@@ -503,6 +545,7 @@ const FILES: [string, string, string | null, string, string, string, string, str
   ['FILE-006', 'TCK-202609-006', 'Selesai', 'USER_VISIBLE', 'foto-monitor-setelah-perbaikan.jpg', '184 KB', 'IT-001', ts('2026-09-06', '11:45:00')],
   ['FILE-007', 'TCK-202610-002', 'Dikerjakan', 'USER_VISIBLE', 'tanda-terima-servis.pdf', '64 KB', 'IT-001', ts('2026-10-08', '13:00:00')],
   ['FILE-008', 'TCK-202610-004', 'Selesai', 'USER_VISIBLE', 'berita-acara.pdf', '58 KB', 'IT-002', ts('2026-10-14', '10:30:00')],
+  ['FILE-009', 'TCK-202611-016', null, 'USER_VISIBLE', 'penawaran-antivirus.pdf', '120 KB', 'IT-004', ts('2026-11-10', '10:30:00')],
 ];
 const WORKLOG_FILES: [string, string][] = [['WL-001', 'FILE-001']];
 const COMMENT_FILES: [string, string][] = [['CMT-001', 'FILE-002']];
@@ -536,7 +579,8 @@ async function cleanup() {
   await db.execute(sql.raw('SET FOREIGN_KEY_CHECKS = 0'));
   const tables = [
     'duty_schedules', 'comment_files', 'worklog_files', 'files', 'comments', 'internal_notes', 'notifications',
-    'audit_logs', 'worklogs', 'ticket_members', 'tickets', 'vendors',
+    'audit_logs', 'worklogs', 'ticket_members', 'ticket_phase_log', 'tickets', 'vendors',
+    'user_layanan', 'phase_actions', 'category_phases', 'sla_targets', 'option_master',
     'user_preferences', 'submodules', 'project_kendala', 'categories', 'users',
     'divisions', 'companies', 'company_settings',
   ];
@@ -579,13 +623,21 @@ async function seedCompanySettings() {
   console.log('[SEED] 1 company settings berhasil.');
 }
 
-async function seedCategories() {
-  console.log('[SEED] Seeding categories...');
-  await db.insert(categories).values([
-    { id: 'CAT-01', name: 'Support IT' },
-    { id: 'CAT-02', name: 'IT Programmer' },
-  ]);
-  console.log('[SEED] 2 categories berhasil.');
+// Anggota dan admin per Divisi Layanan. PM admin semua divisi lewat klaim, bukan baris. [user, kode divisi, admin]
+// Skenario: IT-002 admin satu divisi (Software); IT-004 admin dua divisi (Software, Pengadaan); IT-001 admin Support;
+// IT-003/IT-005 anggota biasa. Penugasan tiket harus anggota divisi tiketnya (dicek di tes phases-seed).
+const USER_LAYANAN: [string, string, number][] = [
+  ['IT-002', 'SW', 1], ['IT-004', 'SW', 1], ['IT-005', 'SW', 0], ['IT-001', 'SW', 0], ['DE-001', 'SW', 0],
+  ['IT-001', 'SP', 1], ['IT-003', 'SP', 0], ['IT-005', 'SP', 0], ['IT-002', 'SP', 0],
+  ['IT-004', 'PD', 1], ['IT-002', 'PD', 0], ['IT-005', 'PD', 0],
+];
+// Admin pertama tiap divisi: aktor aksi Akui di audit seed.
+const adminOf = (code: string) => USER_LAYANAN.find(([, c, a]) => c === code && a)![0];
+
+async function seedUserLayanan(ids: Record<string, string>) {
+  console.log('[SEED] Seeding user_layanan...');
+  await db.insert(userLayanan).values(USER_LAYANAN.map(([userId, code, isAdmin]) => ({ userId, categoryId: ids[code]!, isAdmin })));
+  console.log(`[SEED] ${USER_LAYANAN.length} user_layanan berhasil.`);
 }
 
 async function seedProjectKendala() {
@@ -619,6 +671,8 @@ async function seedProjectKendala() {
     { id: 'SUB-026', categoryId: 'CAT-02', name: 'Release ERP Web Production' },
     { id: 'SUB-027', categoryId: 'CAT-02', name: 'Integrasi API & Webhook Eksternal' },
     { id: 'SUB-028', categoryId: 'CAT-02', name: 'Optimasi Performa Query Database' },
+    { id: 'SUB-029', categoryId: 'CAT-03', name: 'Pengadaan Perangkat' },
+    { id: 'SUB-030', categoryId: 'CAT-03', name: 'Pengadaan Lisensi' },
   ];
   await db.insert(projectKendala).values(data);
   console.log(`[SEED] ${data.length} project/kendala berhasil.`);
@@ -641,16 +695,31 @@ async function seedSubmodules() {
   console.log(`[SEED] ${data.length} submodules berhasil.`);
 }
 
+// Cek data demo: assignee dan anggota tiket harus anggota user_layanan divisi tiketnya.
+function assertAssigneesAreMembers() {
+  const bad: string[] = [];
+  const isMember = (t: TicketIn, u: string) => USER_LAYANAN.some(([id, code]) => id === u && code === presetOf(t).code);
+  for (const t of TICKETS) if (t.assignedTo && !isMember(t, t.assignedTo)) bad.push(`${t.id} assignee ${t.assignedTo}`);
+  for (const [ticketId, userId] of MEMBERS) {
+    const t = TICKETS.find(x => x.id === ticketId)!;
+    if (!isMember(t, userId)) bad.push(`${ticketId} anggota ${userId}`);
+  }
+  if (bad.length) throw new Error(`Penugasan bukan anggota user_layanan divisinya: ${bad.join('; ')}`);
+}
+
 async function seedTicketData() {
   console.log('[SEED] Seeding vendors & tickets...');
+  assertAssigneesAreMembers();
   await db.insert(vendors).values(VENDORS);
-  await db.insert(tickets).values(TICKETS);
+  await db.insert(tickets).values(TICKETS.map(({ category, seedPhase, seedAck, seedWait, seedEnd, ...t }) => t));
   await db.insert(ticketMembers).values(MEMBERS.map(([ticketId, userId], i) => ({
     id: seqId('TM', i), ticketId, userId, createdAt: TICKETS.find(t => t.id === ticketId)!.createdAt,
   })));
   const audits = auditRows();
   await db.insert(auditLogs).values(audits);
-  console.log(`[SEED] ${VENDORS.length} vendors, ${TICKETS.length} tickets, ${MEMBERS.length} members, ${audits.length} audit logs berhasil.`);
+  const phaseLog = TICKETS.flatMap(t => historyOf(t).logs);
+  await db.insert(ticketPhaseLog).values(phaseLog);
+  console.log(`[SEED] ${VENDORS.length} vendors, ${TICKETS.length} tickets, ${MEMBERS.length} members, ${audits.length} audit logs, ${phaseLog.length} baris ticket_phase_log berhasil.`);
 }
 
 async function seedDiscussion() {
@@ -701,12 +770,14 @@ console.log('='.repeat(50));
 
 await cleanup();
 await seedRbac();
+const layananIds = await seedLayanan();
 await seedSlaMaster();
+await seedOptionMaster();
 const hash = await bcrypt.hash('password123', 10);
 
 await seedOrg(hash);
 await seedCompanySettings();
-await seedCategories();
+await seedUserLayanan(layananIds);
 await seedProjectKendala();
 await seedSubmodules();
 await seedTicketData();

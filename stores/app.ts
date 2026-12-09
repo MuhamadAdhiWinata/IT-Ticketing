@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia';
-import type { TriageMaster, SlaMaster, AppUser, Ticket, CategoryItem, ProjectKendalaItem, SubmoduleItem, CompanyItem, DivisionItem, PendingAttachment } from '~/types';
+import type { CategoryPhase, TicketAllowedActions } from '~/types';
+import type { TriageMaster, SlaMaster, AppUser, Ticket, TicketAction, TicketActionOptions, CategoryItem, ProjectKendalaItem, SubmoduleItem, CompanyItem, DivisionItem, PendingAttachment, OptionMap } from '~/types';
 import { useAuthStore } from '~/stores/auth';
 import { refreshThemeTokens } from '~/composables/useCompany';
 import { apiFetch } from '~/services/api';
@@ -15,11 +16,22 @@ export const useAppStore = defineStore('app', {
     activeTab: 'tracking',
     activeView: 'main' as 'main' | 'create-ticket' | 'ticket-detail',
     selectedTicketId: null as string | null,
+    allowedActions: {} as Record<string, TicketAllowedActions | null>,
+    allowedActionsError: {} as Record<string, string>,
     currentUser: null as AppUser | null,
     tickets: [] as Ticket[],
     myTickets: [] as Ticket[],
     myTicketsLoading: false,
     categories: [] as CategoryItem[],
+    ticketFormMasterLoading: false,
+    ticketFormMasterError: '',
+    ticketFormOptions: {} as OptionMap,
+    ticketFormOptionsCategoryId: '',
+    ticketFormOptionsLoading: false,
+    ticketFormOptionsError: '',
+    ticketFormOptionsRequest: 0,
+    ticketAwaitingAttachments: null as Ticket | null,
+    ticketAttachmentQueue: [] as PendingAttachment[],
     triageMaster: null as TriageMaster | null,
     slaMaster: null as SlaMaster | null,
     projectKendala: [] as ProjectKendalaItem[],
@@ -37,7 +49,62 @@ export const useAppStore = defineStore('app', {
     roleIds: [] as string[],
   }),
 
+  getters: {
+    phasesOf: (state) => (categoryId: string | null | undefined): CategoryPhase[] => state.categories.find(c => c.id === categoryId)?.phases ?? [],
+  },
   actions: {
+    async postTicketAction(ticketId: string, path: string, body: Record<string, unknown> = {}) {
+      const ticket = this.selectedTicket?.id === ticketId ? this.selectedTicket : this.tickets.find(t => t.id === ticketId);
+      await apiFetch(`/api/tickets/${ticketId}/${path}`, { method: 'POST', body: { ...body, from_phase: ticket?.phase?.id } });
+      await this.refreshTicket(ticketId);
+    },
+    async loadAllowedActions(ticketId: string) {
+      this.allowedActions[ticketId] = null;
+      this.allowedActionsError[ticketId] = '';
+      try {
+        this.allowedActions[ticketId] = (await apiFetch<{ data: TicketAllowedActions }>(`/api/tickets/${ticketId}/allowed-actions`)).data;
+      } catch {
+        this.allowedActionsError[ticketId] = 'Aksi tiket gagal dimuat. Coba muat ulang.';
+      }
+    },
+    async loadTicketFormMaster() {
+      this.ticketFormMasterLoading = true;
+      this.ticketFormMasterError = '';
+      try {
+        const [categories, projects, modules] = await Promise.all([
+          apiFetch<{ data: CategoryItem[] }>('/api/categories'),
+          apiFetch<{ data: ProjectKendalaItem[] }>('/api/project-kendala'),
+          apiFetch<{ data: SubmoduleItem[] }>('/api/submodules'),
+        ]);
+        this.categories = categories.data;
+        this.projectKendala = projects.data;
+        this.submodules = modules.data;
+      } catch {
+        this.ticketFormMasterError = 'Master layanan gagal dimuat. Muat ulang sebelum menyimpan tiket.';
+      } finally {
+        this.ticketFormMasterLoading = false;
+      }
+    },
+
+    async loadTicketFormOptions(categoryId: string) {
+      const request = ++this.ticketFormOptionsRequest;
+      this.ticketFormOptions = {};
+      this.ticketFormOptionsCategoryId = '';
+      this.ticketFormOptionsError = '';
+      this.ticketFormOptionsLoading = !!categoryId;
+      if (!categoryId) return;
+      try {
+        const res = await apiFetch<{ data: OptionMap }>(`/api/options?category_id=${encodeURIComponent(categoryId)}`);
+        if (request !== this.ticketFormOptionsRequest) return;
+        this.ticketFormOptions = res.data;
+        this.ticketFormOptionsCategoryId = categoryId;
+      } catch {
+        if (request === this.ticketFormOptionsRequest) this.ticketFormOptionsError = 'Opsi layanan gagal dimuat. Coba muat ulang.';
+      } finally {
+        if (request === this.ticketFormOptionsRequest) this.ticketFormOptionsLoading = false;
+      }
+    },
+
     setSuccessNotification(msg: string | null) {
       this.successNotification = msg;
       if (msg) {
@@ -58,9 +125,9 @@ export const useAppStore = defineStore('app', {
       }
     },
 
-    async loadSlaMaster() {
+    async loadSlaMaster(categoryId?: string | null) {
       try {
-        this.slaMaster = (await apiFetch<{ data: SlaMaster }>('/api/sla-master')).data;
+        this.slaMaster = (await apiFetch<{ data: SlaMaster }>(`/api/sla-master${categoryId ? `?category_id=${encodeURIComponent(categoryId)}` : ''}`)).data;
       } catch (e) {
         console.error('Gagal memuat master SLA:', e);
       }
@@ -225,6 +292,7 @@ export const useAppStore = defineStore('app', {
         const res = await apiFetch<{ success: boolean; data: Ticket }>(`/api/tickets/${ticketId}`);
         this.selectedTicket = res.data;
         this.activeView = 'ticket-detail';
+        await this.loadAllowedActions(ticketId);
         this.pushHistoryState();
       } catch (e) {
         console.error(`Failed to fetch ticket ${ticketId}:`, e);
@@ -280,6 +348,7 @@ export const useAppStore = defineStore('app', {
 
     setSelectedTicket(ticket: Ticket | null) {
       this.selectedTicket = ticket;
+      if (ticket) void this.loadAllowedActions(ticket.id);
     },
 
     async addTicket(ticketPayload: Record<string, any>, shouldIssue: boolean, behalfUserId?: string | null, attachmentCount?: number): Promise<Ticket | null> {
@@ -300,21 +369,6 @@ export const useAppStore = defineStore('app', {
       }
     },
 
-    async updateTicket(updatedTicket: Ticket) {
-      try {
-        await apiFetch(`/api/tickets/${updatedTicket.id}`, {
-          method: 'PUT',
-          body: updatedTicket,
-        });
-        this.tickets = this.tickets.map(t => t.id === updatedTicket.id ? updatedTicket : t);
-        if (this.selectedTicket?.id === updatedTicket.id) {
-          this.selectedTicket = updatedTicket;
-        }
-      } catch (e) {
-        console.error('Failed to update ticket:', e);
-      }
-    },
-
     async updateTicketAssignee(ticketId: string, userId: string) {
       const user = this.allUsers.find(u => u.id === userId);
       try {
@@ -326,6 +380,7 @@ export const useAppStore = defineStore('app', {
         if (this.selectedTicket?.id === ticketId) {
           this.selectedTicket = { ...this.selectedTicket, assignedTo: userId, assignedToName: user?.name };
         }
+        await this.loadAllowedActions(ticketId);
       } catch (e) {
         console.error('Failed to update assignee:', e);
       }
@@ -363,20 +418,23 @@ export const useAppStore = defineStore('app', {
       }
     },
 
-    async completeStage(ticketId: string, stageKey: string, notes?: string, pendingFiles?: PendingAttachment[], targetStatus?: Ticket['status'], delegation?: any, solution?: any) {
+    async runTicketAction(ticketId: string, action: TicketAction, { notes, files, delegation, solution }: TicketActionOptions = {}) {
       if (!this.currentUser) return;
+      const ticket = this.selectedTicket?.id === ticketId ? this.selectedTicket : this.tickets.find(t => t.id === ticketId);
+      const fromPhase = ticket?.phase?.id;
+      if (!fromPhase) throw new Error('Fase tiket belum tersedia; muat ulang tiket.');
 
       try {
         let res: { success: boolean; data: Ticket };
 
-        if (pendingFiles && pendingFiles.length > 0) {
+        if (files && files.length > 0) {
           const fd = new FormData();
-          fd.append('stageKey', stageKey);
+          fd.append('action', action);
+          fd.append('from_phase', fromPhase);
           if (notes) fd.append('notes', notes);
-          if (targetStatus) fd.append('targetStatus', targetStatus);
           if (delegation) fd.append('delegation', JSON.stringify(delegation));
           if (solution) fd.append('solution', JSON.stringify(solution));
-          for (const pf of pendingFiles) {
+          for (const pf of files) {
             fd.append('files', pf.file);
           }
           res = await apiFetch<{ success: boolean; data: Ticket }>(`/api/tickets/${ticketId}/stages/complete`, {
@@ -386,7 +444,7 @@ export const useAppStore = defineStore('app', {
         } else {
           res = await apiFetch<{ success: boolean; data: Ticket }>(`/api/tickets/${ticketId}/stages/complete`, {
             method: 'POST',
-            body: { stageKey, notes, targetStatus, delegation, solution },
+            body: { action, from_phase: fromPhase, notes, delegation, solution },
           });
         }
 
@@ -395,9 +453,10 @@ export const useAppStore = defineStore('app', {
           this.selectedTicket = res.data;
         }
       } catch (e) {
-        console.error('Failed to complete stage:', e);
+        console.error('Failed to run ticket action:', e);
         throw e;
       }
+      await this.loadAllowedActions(ticketId);
     },
 
     async addCustomWorklog(ticketId: string, wlData: { date: string; start_at: string; finish_at: string; duration_minutes: number; description: string; stageKey: string; worker_id?: string; worker_name?: string }) {
@@ -603,6 +662,7 @@ export const useAppStore = defineStore('app', {
         if (this.selectedTicket?.id === res.data.id) {
           this.selectedTicket = res.data;
         }
+        await this.loadAllowedActions(ticketId);
       } catch (e) {
         console.error(`Failed to refresh ticket ${ticketId}:`, e);
       }

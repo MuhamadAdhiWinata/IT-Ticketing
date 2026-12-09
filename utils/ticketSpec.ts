@@ -100,37 +100,15 @@ export const priorityFromMatrix = (impact?: string | null, urgency?: string | nu
 export const needsDutyConfirm = (ticketType?: string | null, priority?: string | null) =>
   ticketType === 'INSIDEN' && (priority === 'CRITICAL' || priority === 'HIGH');
 
-// Fase tampilan diturunkan dari status alur + kolom triase; DB tetap DRAFT/PROCESS/DELEGASI/SELESAI.
-// Urutan: Baru > Diakui (klik Akui) > Ditriase (klik Mulai Triase) > Dikerjakan > Menunggu Pemohon > Selesai.
-// "Selesai" satu fase akhir dengan tiga hasil: Selesai, Ditutup, Dialihkan.
-export const PHASES = ['Baru', 'Diakui', 'Ditriase', 'Dikerjakan', 'Menunggu Pemohon', 'Selesai'] as const;
-export type Phase = (typeof PHASES)[number];
 export type Outcome = 'Selesai' | 'Ditutup' | 'Dialihkan';
 
-export interface StatusSource {
-  status: string;
-  acknowledgedAt?: string | null;
-  triagedAt?: string | null;
-  waitingStartedAt?: string | null;
-  waitingEndedAt?: string | null;
-  transferTarget?: string | null;
-  closedAt?: string | null;
-}
-export function deriveOutcome(t: StatusSource): Outcome | null {
-  if (t.status !== 'SELESAI') return null;
-  return t.transferTarget ? 'Dialihkan' : t.closedAt ? 'Ditutup' : 'Selesai';
-}
-export function derivePhase(t: StatusSource): Phase {
-  if (t.status === 'SELESAI') return 'Selesai';
-  if (t.status === 'PROCESS' || t.status === 'DELEGASI') {
-    return t.waitingStartedAt && !t.waitingEndedAt ? 'Menunggu Pemohon' : 'Dikerjakan';
-  }
-  if (t.triagedAt) return 'Ditriase';
-  return t.acknowledgedAt ? 'Diakui' : 'Baru';
-}
 // Label ringkas untuk badge: fase, atau hasil akhir bila tiket sudah di fase akhir.
 // Pilihan filter status di semua daftar tiket: fase, plus hasil akhir Ditutup / Dialihkan.
-export const STATUS_FILTERS = [...PHASES, 'Ditutup', 'Dialihkan'] as const;
-export const matchesStatusFilter = (t: { status_phase?: string; status_label?: string }, f: string) =>
-  f === 'ALL' || t.status_phase === f || t.status_label === f;
-export const deriveStatusLabel = (t: StatusSource): string => deriveOutcome(t) ?? derivePhase(t);
+export const STATE_FILTERS: { value: string; label: string }[] = [
+  { value: 'AWAL', label: 'Awal' }, { value: 'BERJALAN', label: 'Berjalan' }, { value: 'AKHIR', label: 'Akhir' },
+  { value: 'Selesai', label: 'Hasil: Selesai' }, { value: 'Ditutup', label: 'Hasil: Ditutup' }, { value: 'Dialihkan', label: 'Hasil: Dialihkan' },
+];
+export const ticketState = (t: { phase?: { is_initial: boolean; is_final: boolean } | null }): import('~/types').TicketState | null =>
+  !t.phase ? null : t.phase.is_initial ? 'AWAL' : t.phase.is_final ? 'AKHIR' : 'BERJALAN';
+export const matchesStateFilter = (t: { phase?: { is_initial: boolean; is_final: boolean } | null; outcome?: string | null }, f: string) =>
+  f === 'ALL' || ticketState(t) === f || t.outcome === f;

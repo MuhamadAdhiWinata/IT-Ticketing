@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validate, LoginSchema, CreateTicketSchema, StatusUpdateSchema, CompleteStageSchema } from '../utils/validate';
+import { validate, LoginSchema, CreateTicketSchema, CompleteStageSchema } from '../utils/validate';
 
 describe('Validation', () => {
   describe('LoginSchema', () => {
@@ -30,7 +30,7 @@ describe('Validation', () => {
       description: 'Terjadi error',
       expected_behavior: 'Seharusnya normal',
       contact: '08123456789',
-      category: 'IT Programmer',
+      category_id: 'CAT-SW',
       project_kendala: 'Aplikasi A',
       priority: 'MEDIUM',
       since_at: '2026-11-06T09:00',
@@ -44,46 +44,41 @@ describe('Validation', () => {
     };
 
     it('accepts valid ticket', () => expect(err({})).toBeNull());
-    it('accepts Support IT with location', () => expect(err({ category: 'Support IT', location: 'L1' })).toBeNull());
-    it('rejects missing location for Support IT', () => expect(err({ category: 'Support IT' })).toContain('Lokasi wajib diisi'));
-    it('rejects empty location for Support IT', () => expect(err({ category: 'Support IT', location: '' })).toContain('Lokasi wajib diisi'));
-    it('rejects missing project_kendala', () => expect(err({ project_kendala: '' })).not.toBeNull());
+    it('accepts service ID with location', () => expect(err({ category_id: 'CAT-SP', location: 'L1' })).toBeNull());
+    it('leaves master/profile requirements to business validation', () => {
+      expect(err({ category: undefined, category_id: 'CAT-CUSTOM', project_kendala: undefined, expected_behavior: undefined, since_at: undefined, affected_scope: undefined, work_status: undefined })).toBeNull();
+    });
     it('rejects missing title', () => expect(err({ title: '' })).not.toBeNull());
     it('rejects title over 120 chars', () => expect(err({ title: 'x'.repeat(121) })).toContain('120'));
     it('accepts title of 120 chars', () => expect(err({ title: 'x'.repeat(120) })).toBeNull());
-    it('rejects invalid category', () => expect(err({ category: 'Invalid' })).not.toBeNull());
+    it('accepts structural dropdown strings for dynamic masters', () => expect(err({ category_id: 'Custom', unit: 'CUSTOM', affected_scope: 'CUSTOM', work_status: 'CUSTOM', channel: 'CUSTOM' })).toBeNull());
+    it('rejects missing service ID and legacy category name', () => {
+      expect(err({ category_id: undefined })).not.toBeNull();
+      expect(err({ category: 'IT Programmer' })).not.toBeNull();
+    });
     it('rejects invalid priority', () => expect(err({ priority: 'URGENT' })).not.toBeNull());
-    it('requires expected_behavior', () => expect(err({ expected_behavior: '' })).not.toBeNull());
-    it('requires since_at and affected_scope', () => {
-      expect(err({ since_at: '' })).not.toBeNull();
-      expect(err({ affected_scope: 'X' })).not.toBeNull();
-      expect(err({ work_status: undefined })).not.toBeNull();
-    });
-    it('requires workaround only for TERGANGGU', () => {
-      expect(err({ work_status: 'TERGANGGU' })).toContain('Cara lain');
-      expect(err({ work_status: 'TERGANGGU', workaround: 'pakai Excel' })).toBeNull();
-      expect(err({ work_status: 'BERHENTI_TOTAL' })).toBeNull();
-    });
-    it('requires evidence: file count or steps', () => {
-      expect(err({ evidence_steps: '' })).toContain('Bukti wajib');
-      expect(err({ evidence_steps: '', attachmentCount: 1 })).toBeNull();
-    });
-    it('treats empty rich text as no evidence', () => {
-      expect(err({ evidence_steps: '<p></p>' })).toContain('Bukti wajib');
-      expect(err({ evidence_steps: '<p>&nbsp;</p>' })).toContain('Bukti wajib');
-      expect(err({ evidence_steps: '<ol><li>buka menu</li></ol>' })).toBeNull();
-      expect(err({ evidence_steps: '<p><img src="/a.png"></p>' })).toBeNull();
+    it('validates phone digits, optional email, and attachment count', () => {
+      for (const contact of ['1234567', '1'.repeat(21), 'wa 08123456789', 'a@example.com']) expect(err({ contact })).not.toBeNull();
+      for (const contact of ['12345678', '1'.repeat(20), '+62 812-3456-7890']) expect(err({ contact })).toBeNull();
+      expect(err({ contact_email: 'bad' })).not.toBeNull();
+      expect(err({ contact_email: '' })).toBeNull();
+      expect(err({ contact_email: 'a@example.com' })).toBeNull();
+      expect(err({ attachmentCount: -1 })).not.toBeNull();
+      expect(err({ attachmentCount: 0.5 })).not.toBeNull();
+      expect(err({ since_at: 'bad' })).not.toBeNull();
     });
   });
 
-  describe('StatusUpdateSchema', () => {
-    it('accepts valid status', () => {
-      const result = validate(StatusUpdateSchema, { status: 'PROCESS' });
+  describe('aksi tiket', () => {
+    it('menerima kelima aksi', () => {
+      for (const action of ['NEXT_PHASE', 'FINISH', 'REOPEN', 'DELEGATE', 'RETURN_DELEGATION']) {
+      const result = validate(CompleteStageSchema, { action });
       expect(result.success).toBe(true);
+      }
     });
 
-    it('rejects invalid status', () => {
-      const result = validate(StatusUpdateSchema, { status: 'CLOSED' });
+    it('menolak aksi tidak dikenal', () => {
+      const result = validate(CompleteStageSchema, { action: 'CLOSED' });
       expect(result.success).toBe(false);
     });
   });
@@ -91,18 +86,16 @@ describe('Validation', () => {
   describe('CompleteStageSchema', () => {
     it('accepts valid stage completion', () => {
       const result = validate(CompleteStageSchema, {
-        stageKey: 'START_WORK',
+        action: 'NEXT_PHASE',
         notes: 'Starting work',
-        targetStatus: 'PROCESS',
       });
       expect(result.success).toBe(true);
     });
 
     it('accepts delegation', () => {
       const result = validate(CompleteStageSchema, {
-        stageKey: 'IN_PROGRESS',
+        action: 'DELEGATE',
         notes: 'Delegating',
-        targetStatus: 'DELEGASI',
         delegation: {
           type: 'DELEGASI_VENDOR',
           vendor_name: 'PT Test',
@@ -111,9 +104,9 @@ describe('Validation', () => {
       expect(result.success).toBe(true);
     });
 
-    it('rejects invalid stageKey', () => {
+    it('rejects invalid action', () => {
       const result = validate(CompleteStageSchema, {
-        stageKey: 'INVALID',
+        action: 'INVALID',
       });
       expect(result.success).toBe(false);
     });

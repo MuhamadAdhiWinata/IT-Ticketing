@@ -6,7 +6,6 @@ export function generateTicketId(): string {
   return `TCK-${year}${month}-${sequence}`;
 }
 
-export function generateTicketNumber(category: string): string {
-  const prefix = category === 'Support IT' ? 'TIKSP' : 'TIKPG';
+export function generateTicketNumber(prefix: string): string {
   return `${prefix}-${Math.floor(100000 + Math.random() * 900000)}`;
 }
