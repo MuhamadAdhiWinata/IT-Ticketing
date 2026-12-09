@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-5">
+  <div class="min-w-0 space-y-5">
     <!-- Header -->
     <div class="bg-surface rounded-lg border border-border p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
       <div class="space-y-1">
@@ -13,13 +13,13 @@
         </p>
       </div>
 
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <div class="px-3 py-2 bg-primary/5 border border-primary/15 rounded-lg text-center">
           <span class="text-[10px] text-primary font-bold block">Total</span>
           <span class="text-base font-bold text-primary font-mono">{{ store.myTickets.length }}</span>
         </div>
         <div class="px-3 py-2 bg-success/5 border border-success/15 rounded-lg text-center">
-          <span class="text-[10px] text-success font-bold block">Selesai / Ditutup</span>
+          <span class="text-[10px] text-success font-bold block">Akhir</span>
           <span class="text-base font-bold text-success font-mono">{{ completedCount }}</span>
         </div>
         <button
@@ -35,20 +35,21 @@
 
     <!-- Status Filter -->
     <div class="bg-surface rounded-lg border border-border p-3 shadow-xs">
-      <div class="flex overflow-x-auto no-scrollbar items-center gap-1.5">
+      <div class="flex flex-wrap items-center gap-1.5">
         <button
-          v-for="st in ['ALL', ...STATUS_FILTERS]"
-          :key="st"
+          v-for="st in [{ value: 'ALL', label: 'Semua Status' }, ...STATE_FILTERS]"
+          :key="st.value"
           type="button"
-          @click="statusFilter = st"
+          @click="statusFilter = st.value"
+          :aria-pressed="statusFilter === st.value"
           :class="[
-            'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all shrink-0',
-            statusFilter === st
+            'px-3 py-1.5 min-h-11 rounded-lg text-xs font-semibold transition-all shrink-0',
+            statusFilter === st.value
               ? 'bg-primary text-primary-foreground shadow-xs'
               : 'bg-muted text-muted-foreground hover:bg-border/50'
           ]"
         >
-          {{ st === 'ALL' ? 'Semua Status' : st }}
+          {{ st.label }}
         </button>
       </div>
     </div>
@@ -87,7 +88,7 @@
               </div>
             </td>
             <td class="p-3"><PriorityBadge :ticket="t" /></td>
-            <td class="p-3"><UiStatusBadge :status="t.status" :label="t.status_label" size="xs" /></td>
+            <td class="p-3"><UiStatusBadge :phase="t.phase" :label="t.status_label" size="xs" /></td>
             <td class="p-3 text-muted-foreground whitespace-nowrap">{{ formatDate(t.created_at) }}</td>
             <td class="p-3 text-right">
               <button
@@ -103,7 +104,7 @@
             <td colspan="6" class="p-8 text-center text-muted-foreground text-xs">
               {{ store.myTickets.length === 0
                 ? 'Belum ada tiket yang Anda ajukan. Klik "Buat Tiket Baru" untuk mengajukan.'
-                : `Tidak ada tiket dengan status "${statusFilter}".` }}
+                : 'Tidak ada tiket sesuai filter status ini.' }}
             </td>
           </tr>
         </tbody>
@@ -118,7 +119,7 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { ClipboardList, Plus } from 'lucide-vue-next';
 import { useAppStore } from '~/stores/app';
 import type { AppUser, Ticket } from '~/types';
-import { STATUS_FILTERS, matchesStatusFilter } from '~/utils/ticketSpec';
+import { STATE_FILTERS, matchesStateFilter } from '~/utils/ticketSpec';
 
 const props = defineProps<{
   tickets: Ticket[];
@@ -130,11 +131,11 @@ const store = useAppStore();
 const statusFilter = ref('ALL');
 
 const completedCount = computed(() =>
-  store.myTickets.filter(t => t.status_phase === 'Selesai').length
+  store.myTickets.filter(t => t.phase?.is_final).length
 );
 
 const filteredTickets = computed(() => {
-  return props.tickets.filter(t => matchesStatusFilter(t, statusFilter.value));
+  return props.tickets.filter(t => matchesStateFilter(t, statusFilter.value));
 });
 
 const formatDate = (iso: string) => {

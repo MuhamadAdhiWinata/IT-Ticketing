@@ -8,11 +8,11 @@ import * as q from '~/server/services/ticketing/queries';
 import { addActivity, logWorkTime } from '~/server/services/ticketing/activities';
 import { addComment, addInternalNote } from '~/server/services/ticketing/discussion';
 import { assignTicket, addMembers } from '~/server/services/ticketing/assignment';
-import { reopenTicket, transitionStatus, STATUSES } from '~/server/services/ticketing/workflow';
+import { runTicketAction, TICKET_ACTIONS } from '~/server/services/ticketing/workflow';
 import { addAttachments } from '~/server/services/ticketing/attachments';
 import { createTicket } from '~/server/services/ticketing/create';
 import { linkTicket } from '~/server/services/ticketing/link';
-import { PHASES, UNITS } from '~/utils/ticketSpec';
+import { CreateTicketSchema } from '~/server/utils/validate';
 import { VISIBILITIES, MAX_FILE_BYTES } from '~/server/services/ticketing/common';
 
 type Kind = 'read' | 'write' | 'workflow' | 'attachment' | 'discovery';
@@ -34,7 +34,7 @@ export function buildMcpServer(actor: Actor) {
     instructions:
       'Interface operasional IT-Ticketing untuk worker. Panggil whoami untuk mengetahui peran, dan get_allowed_actions sebelum menulis. ' +
       'Membuat tiket: get_ticket_form_schema, search_tickets (cek duplikat), lalu create_ticket. ' +
-      'Minta konfirmasi worker sebelum transition_ticket_status, reopen_ticket, assign_ticket, atau add_ticket_members. ' +
+      'Minta konfirmasi worker sebelum run_ticket_action, assign_ticket, atau add_ticket_members. ' +
       'Identitas pencatat selalu dari token; jangan kirim author/worker. Baca ulang data setelah menulis untuk verifikasi.',
   });
 
@@ -64,25 +64,25 @@ export function buildMcpServer(actor: Actor) {
 
   // ── Discovery ──
   def('get_allowed_actions', 'discovery',
-    'Status tiket saat ini, transisi status yang valid, aksi yang boleh dilakukan caller, tahap aktivitas yang tersedia, dan aturan workflow. Panggil sebelum menulis.',
+    'Fase tiket saat ini, aksi yang boleh dilakukan caller, tahap aktivitas yang tersedia, dan aturan workflow. Panggil sebelum menulis.',
     { ticketId }, a => getAllowedActions(db, actor, a.ticketId));
   def('whoami', 'discovery', 'Identitas pemilik token: id, nama, peran, unit, dan klaim aksi yang dimiliki.', {}, () => q.whoami(actor));
   def('get_ticket_form_schema', 'discovery',
     'Field wajib, aturan bersyarat, dan nilai valid untuk create_ticket: kategori > aplikasi > modul dari master, unit, prioritas, jumlah terdampak, status pekerjaan, kanal, jenis tiket, dampak, urgensi. Panggil sebelum create_ticket.',
     {}, () => q.getFormSchema());
   def('search_tickets', 'discovery',
-    'Cari tiket berdasarkan ID, nomor, judul, deskripsi, bukti, atau nama pemohon (mis. kode referensi di dalam isi tiket). Bisa difilter status, category, project_kendala (nama aplikasi), dan submodule. Gunakan sebelum create_ticket untuk memeriksa duplikat.',
+    'Cari tiket berdasarkan ID, nomor, judul, deskripsi, bukti, atau nama pemohon. Filter state: AWAL, BERJALAN, AKHIR; category_id, project_kendala, submodule. Gunakan sebelum create_ticket untuk memeriksa duplikat.',
     {
-      q: z.string().optional(), status: z.enum(STATUSES).optional(), limit: z.number().int().optional(),
-      category: z.string().optional(), project_kendala: z.string().optional(), submodule: z.string().optional(),
+      q: z.string().optional(), state: z.enum(['AWAL', 'BERJALAN', 'AKHIR']).optional(), limit: z.number().int().optional(),
+      category_id: z.string().optional(), project_kendala: z.string().optional(), submodule: z.string().optional(),
       external_ref: z.string().optional().describe('Kecocokan persis dengan kode referensi tiket (mis. kode form MI014, ID gap D-MST-039)'),
     }, a => q.searchTickets(actor, a));
   def('list_workers', 'discovery', 'Daftar pengguna IT (untuk assign_ticket / add_ticket_members).', {}, () => q.listWorkers(actor));
-  def('list_vendors', 'discovery', 'Daftar vendor (untuk delegasi pada transition_ticket_status).', {}, () => q.listVendors(actor));
+  def('list_vendors', 'discovery', 'Daftar vendor untuk aksi DELEGATE pada run_ticket_action.', {}, () => q.listVendors(actor));
 
   // ── Read ──
   def('list_my_tickets', 'read', 'Tiket yang ditugaskan kepada atau diikuti caller (pemohon: tiket miliknya).',
-    { status: z.enum(STATUSES).optional(), limit: z.number().int().optional() }, a => q.listMyTickets(actor, a));
+    { state: z.enum(['AWAL', 'BERJALAN', 'AKHIR']).optional(), limit: z.number().int().optional() }, a => q.listMyTickets(actor, a));
   def('get_ticket', 'read', 'Detail tiket lengkap: aktivitas (worklog), audit trail, lampiran, member, delegasi, SLA.',
     { ticketId }, a => q.getTicketDetail(actor, a.ticketId));
   def('list_ticket_activities', 'read', 'Seluruh aktivitas (worklog) tiket, urut kronologis.', { ticketId }, a => q.listActivities(actor, a.ticketId));
@@ -94,29 +94,10 @@ export function buildMcpServer(actor: Actor) {
 
   // ── Write ──
   def('create_ticket', 'write',
-    'Buat tiket baru (status awal DRAFT; diterbitkan bila shouldIssue tidak false), alur dan validasi sama dengan formulir UI. Pemohon = pemilik token, kecuali peran intake (PM/Duty) mengirim behalfUserId. Nilai category/project_kendala/submodule harus persis dari get_ticket_form_schema. Cek duplikat dengan search_tickets dulu dan minta konfirmasi worker. Kirim idempotencyKey agar retry tidak membuat tiket ganda. Jawaban berisi id tiket; baca ulang dengan get_ticket.',
+    'Buat tiket baru di fase awal layanan; diterbitkan bila shouldIssue tidak false. Validasi sama dengan UI. Pemohon = pemilik token, kecuali intake (PM/Duty) mengirim behalfUserId. category_id wajib dari get_ticket_form_schema; nama category ditolak. Ikuti categories[].required, profile, options dan applications. contact telepon 8-20 digit; contact_email opsional. Pengadaan wajib request_kind, request_nature, catatan dan attachmentCount >= 1. Cek duplikat dengan search_tickets dulu dan minta konfirmasi worker. Kirim idempotencyKey agar retry tidak membuat tiket ganda. Baca ulang hasil dengan get_ticket.',
     {
-      title: z.string().min(1).max(120),
-      contact: z.string().min(1).max(255).describe('Kontak yang dapat dihubungi'),
-      description: z.string().min(1).describe('Yang terjadi'),
-      expected_behavior: z.string().min(1).describe('Yang seharusnya terjadi'),
-      category: z.enum(['Support IT', 'IT Programmer']),
-      project_kendala: z.string().min(1).describe('Nama aplikasi/kendala dari master'),
-      submodule: z.string().max(500).optional().describe('Nama modul dari master (opsional)'),
-      location: z.string().max(500).optional().describe('Wajib untuk Support IT'),
-      priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
-      unit: z.enum(UNITS).optional().describe('Wajib bila akun pembuat belum punya unit'),
-      since_at: z.string().describe('Sejak kapan, YYYY-MM-DD HH:MM'),
-      affected_scope: z.string(),
-      work_status: z.string(),
-      workaround: z.string().max(2000).optional().describe('Wajib bila work_status=TERGANGGU'),
-      is_event: z.boolean().optional(),
-      evidence_steps: z.string().max(20000).optional().describe('Bukti / langkah; wajib kecuali ada lampiran'),
-      channel: z.string().optional(),
-      external_ref: z.string().max(100).optional().describe('Kode referensi dari sistem luar (kode form, ID gap); bisa dicari lewat search_tickets.external_ref'),
-      shouldIssue: z.boolean().optional(),
-      behalfUserId: z.string().optional().describe('Hanya peran intake: buat atas nama user ini'),
-      attachmentCount: z.number().int().min(0).optional().describe('Jumlah lampiran yang akan diunggah (add_attachment) setelah tiket dibuat'),
+      ...CreateTicketSchema.shape,
+      attachmentCount: CreateTicketSchema.shape.attachmentCount.describe('Jumlah lampiran yang akan diunggah (add_attachment) setelah tiket dibuat'),
       parentTicketId: z.string().optional().describe('Tautkan ke tiket induk/terkait (disimpan di referenced_ticket_id)'),
       idempotencyKey: idem,
     },
@@ -133,13 +114,13 @@ export function buildMcpServer(actor: Actor) {
     {
       ticketId,
       description: z.string().min(1).max(20000).describe('Catatan pekerjaan'),
-      stageKey: z.enum(PHASES).optional().describe('Fase tempat catatan dicatat. Default fase tiket saat ini; lihat get_allowed_actions.add_ticket_activity.stages'),
+      stageKey: z.string().min(1).optional().describe('Fase tempat catatan dicatat. Default fase tiket saat ini; lihat get_allowed_actions.add_ticket_activity.stages'),
       idempotencyKey: idem,
     },
     a => idempotent('add_ticket_activity', a, tx => addActivity(actor, a, tx)), { write: true });
 
   def('log_work_time', 'write',
-    'Catat log jam kerja (seperti Log Harian) pada tiket. stageKey adalah fase (Baru, Diakui, Ditriase, Dikerjakan, Menunggu Pemohon, Selesai), default Dikerjakan, dan tidak boleh melewati fase tiket saat ini. Ditolak bila jam tumpang tindih dengan log lain milik caller.',
+    'Catat log jam kerja pada tiket. stageKey memakai nama fase dari get_allowed_actions, default fase saat ini. Fase awal ditolak. Jam tidak boleh tumpang tindih dengan log caller.',
     {
       ticketId,
       description: z.string().min(1).max(20000),
@@ -147,7 +128,7 @@ export function buildMcpServer(actor: Actor) {
       finish_at: z.string().describe('HH:MM'),
       date: z.string().optional().describe('YYYY-MM-DD, default hari ini'),
       duration_minutes: z.number().int().optional().describe('Default finish - start'),
-      stageKey: z.enum(PHASES).optional(),
+      stageKey: z.string().min(1).optional(),
       idempotencyKey: idem,
     },
     a => idempotent('log_work_time', a, tx => logWorkTime(actor, a, {}, tx)), { write: true });
@@ -161,11 +142,12 @@ export function buildMcpServer(actor: Actor) {
     a => idempotent('add_internal_note', a, tx => addInternalNote(actor, a, tx)), { write: true });
 
   // ── Workflow ──
-  def('transition_ticket_status', 'workflow',
-    'Ubah status lewat workflow yang sama dengan UI: DRAFT>PROCESS (Mulai Dikerjakan, hanya PM), PROCESS>SELESAI (Selesaikan), PROCESS>DELEGASI (wajib delegation), PROCESS>DRAFT, DELEGASI>PROCESS, SELESAI>PROCESS (buka ulang). Minta konfirmasi worker dulu. Gagal bila transisi tidak valid, dengan daftar transisi yang diizinkan.',
+  def('run_ticket_action', 'workflow',
+    'Jalankan NEXT_PHASE, FINISH, REOPEN, DELEGATE, atau RETURN_DELEGATION sesuai izin fase. FINISH di fase final menutup tiket. DELEGATE wajib delegation. Cek get_allowed_actions dan minta konfirmasi worker sebelum menjalankan aksi. Kirim idempotencyKey untuk retry.',
     {
-      ticketId,
-      to: z.enum(STATUSES),
+      ticket_id: ticketId,
+      from_phase: z.string().min(1).describe('ID fase yang dilihat caller: phase.id dari get_ticket atau phase_id dari get_allowed_actions. Fase usang ditolak 409.'),
+      action: z.enum(TICKET_ACTIONS),
       notes: z.string().max(20000).optional().describe('Dicatat sebagai audit note dan worklog tahap terkait'),
       delegation: z.object({
         type: z.enum(['DELEGASI_VENDOR', 'DELEGASI_TEKNISI']),
@@ -175,39 +157,36 @@ export function buildMcpServer(actor: Actor) {
         technician_name: z.string().optional(),
         reference_no: z.string().optional(),
         notes: z.string().optional(),
-      }).optional().describe('Wajib bila to=DELEGASI'),
+      }).optional().describe('Wajib untuk DELEGATE'),
+      solution: z.object({ type: z.string(), summary: z.string(), odoo_task_url: z.string().optional(), tech_debt_url: z.string().optional() }).optional(),
       idempotencyKey: idem,
     },
-    a => idempotent('transition_ticket_status', a, tx => transitionStatus(actor, a, tx)), { write: true, destructive: true });
-
-  def('reopen_ticket', 'workflow', 'Buka ulang tiket SELESAI kembali ke PROCESS. Hanya IT. Minta konfirmasi worker dulu.',
-    { ticketId, idempotencyKey: idem },
-    a => idempotent('reopen_ticket', a, tx => reopenTicket(actor, a, tx)), { write: true, destructive: true });
+    a => idempotent('run_ticket_action', a, tx => runTicketAction(actor, { ...a, ticketId: a.ticket_id, fromPhase: a.from_phase }, tx)), { write: true, destructive: true });
 
   def('assign_ticket', 'workflow',
-    'Tetapkan assignee tiket (satu per tiket), hanya saat fase Dikerjakan. userId dikosongkan = ambil untuk diri sendiri. Menugaskan orang lain hanya untuk PM. Minta konfirmasi worker dulu.',
+    'Tetapkan assignee tanpa pindah fase. userId kosong = diri sendiri (CLAIM atau ASSIGN). Orang lain membutuhkan ASSIGN. Fase final terkunci. Minta konfirmasi worker dulu.',
     { ticketId, userId: z.string().optional(), idempotencyKey: idem },
     a => idempotent('assign_ticket', a, tx => assignTicket(actor, a, tx)), { write: true, destructive: true });
 
-  def('add_ticket_members', 'workflow', 'Tambah pekerja pendukung (member) ke tiket, hanya saat fase Dikerjakan. Menambah orang lain hanya PM. Yang sudah member dilewati.',
+   def('add_ticket_members', 'workflow', 'Tambah member mengikuti izin CLAIM/ASSIGN fase tiket. Orang lain membutuhkan ASSIGN. Fase final terkunci. Yang sudah member dilewati.',
     { ticketId, userIds: z.array(z.string().min(1)).min(1).max(20), idempotencyKey: idem },
     a => idempotent('add_ticket_members', a, tx => addMembers(actor, a, tx)), { write: true });
 
   // ── Attachment ──
   def('add_attachment', 'attachment',
-    `Unggah lampiran ke tiket (konten base64, maks ${MAX_FILE_BYTES / 1024 / 1024} MB). Hanya IT.`,
+    `Unggah lampiran ke tiket (konten base64, maks ${MAX_FILE_BYTES / 1024 / 1024} MB). Lampiran proses hanya IT setelah fase awal. Bukti setelah create_ticket hanya pemilik, stage awal eksplisit dan USER_VISIBLE; lihat get_allowed_actions.actions.add_attachment.initialEvidence dan stages.`,
     {
       ticketId,
       fileName: z.string().min(1).max(200),
       contentBase64: z.string().min(1),
-      stage: z.enum(PHASES).optional(),
+      stage: z.string().min(1).optional(),
       visibility: z.enum(VISIBILITIES).optional(),
       idempotencyKey: idem,
     },
     a => idempotent('add_attachment', a, tx => addAttachments(actor, {
       ticketId: a.ticketId, stage: a.stage, visibility: a.visibility,
       files: [{ fileName: a.fileName, data: Buffer.from(a.contentBase64, 'base64') }],
-    }, tx)), { write: true });
+    }, tx, true)), { write: true });
 
   return server;
 }

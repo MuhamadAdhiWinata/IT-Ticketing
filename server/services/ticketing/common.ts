@@ -2,7 +2,8 @@ import { createError } from 'h3';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { db } from '~/server/database/client';
-import { tickets, ticketMembers } from '~/server/database/schema';
+import { tickets, ticketMembers, categoryPhases } from '~/server/database/schema';
+import { serializeTicket } from '~/server/utils/serialize';
 import { fileStorage } from '~/server/services/storage';
 import { sanitizeFilename } from '~/server/utils/upload';
 import { isITRole, itRoles } from '~/utils/roles';
@@ -78,13 +79,16 @@ export async function getMemberIds(exec: DbExec, ticketId: string): Promise<stri
 
 export async function ticketSummary(exec: DbExec, id: string) {
   const t = await getTicketRow(exec, id);
+  const [phase] = t.phaseId ? await exec.select().from(categoryPhases).where(eq(categoryPhases.id, t.phaseId)) : [];
+  const serialized = serializeTicket({ ...t, phase });
   return {
     id: t.id,
     ticket_number: t.ticketNumber,
-    status: t.status,
+    phase: serialized.phase,
+    outcome: serialized.outcome,
+    status_label: serialized.status_label,
     assigned_to: t.assignedTo,
     process_started_at: t.processStartedAt,
-    completed_at: t.completedAt,
   };
 }
 

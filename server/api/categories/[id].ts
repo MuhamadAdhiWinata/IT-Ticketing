@@ -4,6 +4,8 @@ import { successResponse } from '~/server/utils/response';
 import { requireClaim } from '~/server/utils/authorize';
 import { CLAIM } from '~/utils/permissions';
 import { eq } from 'drizzle-orm';
+import { serializeCategory } from '~/server/utils/serialize';
+import { categoryPhases } from '~/server/utils/category-phases';
 
 export default defineEventHandler(async (event) => {
   const id = getRouterParam(event, 'id');
@@ -20,7 +22,7 @@ export default defineEventHandler(async (event) => {
     if (!category) {
       throw createError({ statusCode: 404, statusMessage: 'Category not found' });
     }
-    return successResponse(category);
+    return successResponse({ ...category, ...serializeCategory(category), phases: await categoryPhases(category.id) });
   }
 
   if (method === 'PUT') {
@@ -29,16 +31,13 @@ export default defineEventHandler(async (event) => {
 
     await db.update(categories).set({
       name: body.name,
-      slaCritical: body.slaCritical,
-      slaHigh: body.slaHigh,
-      slaMedium: body.slaMedium,
-      slaLow: body.slaLow,
     }).where(eq(categories.id, id)).execute();
 
     const updatedCategory = await db.query.categories.findFirst({
       where: (c, { eq: e }) => e(c.id, id),
     });
-    return successResponse(updatedCategory);
+    if (!updatedCategory) throw createError({ statusCode: 404, statusMessage: 'Category not found' });
+    return successResponse({ ...updatedCategory, ...serializeCategory(updatedCategory) });
   }
 
   if (method === 'DELETE') {

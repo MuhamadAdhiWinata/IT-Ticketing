@@ -49,14 +49,8 @@ export function slaStatus(elapsed: number, target: number, done: boolean, thresh
 }
 
 export interface SlaTicket {
-  status: string;
   createdAt: string;
-  acknowledgedAt?: string | null;
-  completedAt?: string | null;
-  transferTarget?: string | null;
-  firstCompletedAt?: string | null;
-  waitingStartedAt?: string | null;
-  waitingEndedAt?: string | null;
+  phaseLog: { enteredAt: string; leftAt: string | null; isInitial: boolean; isFinal: boolean; pausesSla: boolean }[];
   ticketType?: string | null;
   priority: string;
 }
@@ -80,25 +74,25 @@ export function pickTarget(targets: SlaTarget[], ticketType: string | null | und
   return targets.find(t => t.priority_id === key) ?? targets.find(t => t.priority_id === 'DEFAULT') ?? DEFAULT_SLA_TARGETS[4]!;
 }
 
-// ponytail: hanya satu jeda Menunggu Pemohon yang tersimpan (yang terakhir) dan buka ulang tidak menambah jam;
-// bila perlu banyak interval, buat tabel interval (sheet "Interval") dan jumlahkan di sini.
 export function computeSla(t: SlaTicket, m: SlaMaster, nowMs = Date.now()): SlaResult {
   const target = pickTarget(m.targets, t.ticketType, t.priority);
   const cfg = m.settings;
   const created = tsToMs(t.createdAt);
 
-  const ack = t.acknowledgedAt ? tsToMs(t.acknowledgedAt) : null;
+  const log = [...t.phaseLog].sort((a, b) => tsToMs(a.enteredAt) - tsToMs(b.enteredAt));
+  const firstInitial = log.find(p => p.isInitial);
+  const ack = firstInitial?.leftAt ? tsToMs(firstInitial.leftAt) : null;
   const elapsedResponse = serviceHours(created, ack ?? nowMs, target.coverage, cfg);
 
-  // Dialihkan bukan penyelesaian: tidak dihitung sebagai resolusi (sheet: jangan isi Selesai palsu).
-  const doneAt = t.firstCompletedAt ?? (t.status === 'SELESAI' && !t.transferTarget ? t.completedAt : null);
+  const doneAt = log.find(p => p.isFinal)?.enteredAt;
   const end = doneAt ? tsToMs(doneAt) : nowMs;
   let elapsedResolution = serviceHours(created, end, target.coverage, cfg);
-  if (t.waitingStartedAt) {
-    const ws = Math.max(tsToMs(t.waitingStartedAt), created);
-    const we = Math.min(t.waitingEndedAt ? tsToMs(t.waitingEndedAt) : end, end);
-    elapsedResolution = Math.max(0, elapsedResolution - serviceHours(ws, we, target.coverage, cfg));
+  for (const phase of log.filter(p => p.pausesSla)) {
+    const ws = Math.max(tsToMs(phase.enteredAt), created);
+    const we = Math.min(phase.leftAt ? tsToMs(phase.leftAt) : end, end);
+    elapsedResolution -= serviceHours(ws, we, target.coverage, cfg);
   }
+  elapsedResolution = Math.max(0, elapsedResolution);
 
   return {
     key: target.priority_id,

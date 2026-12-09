@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, inArray } from 'drizzle-orm';
 import { db } from '~/server/database/client';
-import { auditLogs, dutySchedules } from '~/server/database/schema';
+import { auditLogs, dutySchedules, ticketPhaseLog, tickets } from '~/server/database/schema';
+import { seedLayanan } from '~/server/services/layanan-seed';
+import { clearPhaseCache } from '~/server/services/phases';
 import { loadRbac, seedRbac } from '~/server/services/rbac';
 import {
   cancelSchedule, clearDutyCache, createSchedule, effectiveStatus, getDutyState, listSchedules, swapDuty, updateSchedule,
@@ -17,12 +19,16 @@ const H = 3_600_000;
 const iso = (h: number) => new Date(Date.now() + h * H).toISOString();
 const mk = (user: typeof IT_A, s: number, e: number) => createSchedule(PM.id, { user_id: user.id, start_at: iso(s), end_at: iso(e) });
 
-beforeAll(async () => { await seedUsers(); await seedRbac(); await loadRbac(); });
+beforeAll(async () => { await seedUsers(); await seedRbac(); await loadRbac(); await seedLayanan(); clearPhaseCache(); });
 afterAll(async () => {
   await db.delete(auditLogs).where(eq(auditLogs.performedBy, IT_A.id));
   await db.delete(dutySchedules).where(inArray(dutySchedules.userId, [IT_A.id, IT_B.id]));
   await closeAll();
 });
+
+async function seedSw(opts: Parameters<typeof seedTicket>[0] = {}) {
+  return seedTicket({ ...opts, category: 'IT Programmer' });
+}
 
 const wipe = async () => { await db.delete(dutySchedules).where(inArray(dutySchedules.userId, [IT_A.id, IT_B.id])); clearDutyCache(); };
 
@@ -115,8 +121,8 @@ describe('swap', () => {
 describe('audit on_duty', () => {
   it('log yang ditulis saat ON DUTY ditandai, di luar shift tidak', async () => {
     await wipe();
-    const t1 = await seedTicket({ status: 'DRAFT' });
-    const t2 = await seedTicket({ status: 'DRAFT' });
+    const t1 = await seedSw({ phase: 'Baru' });
+    const t2 = await seedSw({ phase: 'Baru' });
     await acknowledgeTicket(PM, { ticketId: t1 });
     await acknowledgeTicket({ ...toActor(PM), dutyActive: true }, { ticketId: t2 });
     const logs = await db.select().from(auditLogs).where(eq(auditLogs.action, 'TIKET_DIAKUI'));

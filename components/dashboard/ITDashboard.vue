@@ -1,5 +1,5 @@
 <template>
-  <div class="space-y-5">
+  <div class="min-w-0 space-y-5">
     <!-- KPI Cards -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
       <div class="bg-surface rounded-lg border border-border p-4 shadow-xs flex items-center gap-4">
@@ -17,7 +17,7 @@
           <UserCheck class="w-5 h-5" />
         </div>
         <div>
-          <p class="text-[10px] font-bold text-muted-foreground uppercase">Dikerjakan tanpa Pelaksana</p>
+          <p class="text-[10px] font-bold text-muted-foreground uppercase">Berjalan tanpa Pelaksana</p>
           <p class="text-xl font-bold text-foreground">{{ stats.unassigned }}</p>
         </div>
       </div>
@@ -56,7 +56,7 @@
           <p class="text-xs text-muted-foreground">Monitoring & Distribusi Penanganan Tiket IT</p>
         </div>
 
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <!-- Activity Toggle -->
           <button
             @click="showActivity = !showActivity"
@@ -106,6 +106,7 @@
           <Search class="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
         </div>
 
+        <AppSelect v-model="categoryFilter" :options="categoryOptions" label="Divisi Layanan" size="sm" />
         <AppSelect v-model="statusFilter" :options="statusOptions" size="sm" />
         <AppSelect v-model="priorityFilter" :options="priorityOptions" size="sm" />
         <AppSelect v-model="urgencyFilter" :options="urgencyOptions" size="sm" />
@@ -145,12 +146,13 @@
       <div
         v-for="col in kanbanColumns"
         :key="col.id"
-        @dragover.prevent="draggedOverCol = col.id"
+        @dragover="handleDragOver($event, col.id)"
         @dragleave="draggedOverCol === col.id && (draggedOverCol = null)"
         @drop="handleDrop($event, col.id)"
         :class="[
           'p-3 rounded-lg border transition-colors space-y-3 min-h-[400px] w-[85vw] sm:w-[280px] shrink-0 snap-start',
           draggedOverCol === col.id ? 'border-primary ring-2 ring-primary/20 bg-primary/5' : 'bg-muted/40 border-border',
+          draggedTicketId && !canDrop(col.id) ? 'opacity-60' : '',
         ]"
       >
         <div class="flex items-center justify-between px-1">
@@ -162,17 +164,24 @@
             {{ getTicketsByStatus(col.id).length }}
           </span>
         </div>
+        <p v-if="draggedTicketId" class="text-xs text-muted-foreground" aria-live="polite">
+          {{ canDrop(col.id) ? 'Lepas untuk lanjut ke fase ini' : 'Tidak dapat dipindahkan ke fase ini' }}
+        </p>
 
         <div class="space-y-2">
           <div
             v-for="t in getTicketsByStatus(col.id)"
             :key="t.id"
-            draggable="true"
+            :draggable="categoryFilter !== 'ALL' && !!nextPhase(t) && !movingTicket"
             @dragstart="handleDragStart($event, t.id)"
             @dragend="handleDragEnd"
             @click="onSelectTicket(t)"
+            @keydown.enter="onSelectTicket(t)"
+            @keydown.space.prevent="onSelectTicket(t)"
+            role="button"
+            tabindex="0"
             :class="[
-              'bg-surface p-3 rounded-lg border border-border shadow-xs hover:shadow-sm transition-all cursor-grab active:cursor-grabbing space-y-2 group',
+              'bg-surface p-3 rounded-lg border border-border shadow-xs hover:shadow-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-primary space-y-2 group',
               draggedTicketId === t.id ? 'opacity-30 border-dashed border-primary' : '',
             ]"
           >
@@ -190,6 +199,7 @@
             <h3 class="text-xs font-bold text-foreground group-hover:text-primary transition-colors line-clamp-2">
               {{ t.title }}
             </h3>
+            <p class="text-[11px] text-muted-foreground break-words">{{ t.category }} · {{ t.phase?.name || '-' }}</p>
 
             <div class="pt-2 border-t border-border flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
               <div class="min-w-0">
@@ -197,14 +207,7 @@
                 <span class="block truncate" :title="requesterIdentity(t)">{{ orgLabel(t) || t.requestedByDept || '-' }}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0" @click.stop>
-                <button
-                  v-if="t.status_phase === 'Dikerjakan' && !t.assignedTo && !auth.canTriage"
-                  @click="onTakeTicket(t)"
-                  class="px-2 py-1 bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground rounded text-[10px] font-bold transition-colors"
-                >
-                  Ambil
-                </button>
-                <span v-else-if="t.assignedTo" class="truncate max-w-[110px] text-[10px] font-semibold text-foreground/80" :title="t.assignedToName">{{ t.assignedToName }}</span>
+                <span v-if="t.assignedTo" class="truncate max-w-[110px] text-[10px] font-semibold text-foreground/80" :title="t.assignedToName">{{ t.assignedToName }}</span>
               </div>
             </div>
           </div>
@@ -223,7 +226,7 @@
           <thead>
             <tr class="bg-muted border-b border-border text-[11px] font-bold uppercase text-muted-foreground tracking-wider">
               <th class="px-4 py-3">ID & Prioritas</th>
-              <th class="px-4 py-3">Judul & Kategori</th>
+              <th class="px-4 py-3">Judul & Divisi Layanan</th>
               <th class="px-4 py-3">Pelapor</th>
               <th class="px-4 py-3">Status</th>
               <th class="px-4 py-3 text-right">Aksi</th>
@@ -252,7 +255,7 @@
                 <div class="text-[10px] text-muted-foreground">{{ t.location || '-' }}</div>
               </td>
               <td class="px-4 py-3">
-                <UiStatusBadge :status="t.status" :label="t.status_label" size="xs" />
+                <UiStatusBadge :phase="t.phase" :label="t.status_label" size="xs" />
                 <div class="text-[10px] text-muted-foreground mt-0.5">
                   <template v-if="t.members && t.members.length > 0">
                     <span v-for="(m, i) in t.members.slice(0, 2)" :key="m.id">{{ m.user_name }}<span v-if="i < Math.min(t.members.length, 2) - 1">, </span></span>
@@ -289,7 +292,6 @@ import {
   Clock
 } from 'lucide-vue-next';
 import type { AppUser, Ticket } from '~/types';
-import { useAuthStore } from '~/stores/auth';
 import { useAppStore } from '~/stores/app';
 import { apiFetch } from '~/services/api';
 import { useModal } from '~/composables/useModal';
@@ -298,10 +300,10 @@ import PriorityBadge from '~/components/common/PriorityBadge.vue';
 import TicketIncomingLog from '~/components/common/TicketIncomingLog.vue';
 import AppSelect from '~/components/common/AppSelect.vue';
 import { formatOrgLabel, formatRequesterIdentity } from '~/utils/identity';
-import { STATUS_FILTERS, matchesStatusFilter } from '~/utils/ticketSpec';
+import { STATE_FILTERS, matchesStateFilter, ticketState } from '~/utils/ticketSpec';
 
 const isSlaBreached = (t: Ticket) =>
-  !!t.sla && (t.sla.response_status === 'BREACHED' || t.sla.resolution_status === 'BREACHED') && t.status !== 'SELESAI';
+  !!t.sla && (t.sla.response_status === 'BREACHED' || t.sla.resolution_status === 'BREACHED') && !t.phase?.is_final;
 
 const appStore = useAppStore();
 
@@ -317,22 +319,21 @@ const props = withDefaults(defineProps<{
 });
 
 // Stats
-const auth = useAuthStore();
 
 const stats = computed(() => {
   const all = props.tickets;
   return {
     total: all.length,
-    unassigned: all.filter(t => !t.assignedTo && t.status_phase === 'Dikerjakan').length,
+    unassigned: all.filter(t => !t.assignedTo && matchesStateFilter(t, 'BERJALAN')).length,
     slaBreached: all.filter(isSlaBreached).length,
-    incoming: all.filter(t => t.status_phase === 'Baru').length,
+    incoming: all.filter(t => t.phase?.is_initial).length,
   };
 });
 
 const technicianWorkload = computed(() => {
   const itWorkers = props.allUsers?.filter(u => isITRole(u.role) && u.role !== 'SYSTEM_ADMIN') || [];
   return itWorkers.map(w => {
-    const active = props.tickets.filter(t => t.assignedTo === w.id && t.status_phase === 'Dikerjakan').length;
+    const active = props.tickets.filter(t => t.assignedTo === w.id && matchesStateFilter(t, 'BERJALAN')).length;
     return { ...w, activeCount: active };
   }).sort((a, b) => b.activeCount - a.activeCount);
 });
@@ -358,12 +359,17 @@ function requesterIdentity(t: Ticket) {
 const viewMode = ref<'kanban' | 'table'>('kanban');
 const searchQuery = ref('');
 const statusFilter = ref('ALL');
+const categoryFilter = ref('ALL');
+const categoryOptions = computed(() => [
+  { value: 'ALL', label: 'Semua Layanan' },
+  ...appStore.categories.filter(category => category.is_active).map(category => ({ value: category.id, label: category.name })),
+]);
 const priorityFilter = ref('ALL');
 const showActivity = ref(false);
 
 const statusOptions = [
   { value: 'ALL', label: 'Semua Status' },
-  ...STATUS_FILTERS.map(p => ({ value: p, label: p })),
+  ...STATE_FILTERS,
 ];
 
 // Prioritas P1-P4, Urgensi, dan Dampak: opsi dan label dari master (Master Data > Prioritas & Triase).
@@ -387,14 +393,15 @@ const viewModes: Array<{ id: 'kanban' | 'table'; label: string; icon: any }> = [
   { id: 'table', label: 'Tabel', icon: TableIcon },
 ];
 
-const kanbanColumns = [
-  { id: 'Baru', title: 'Baru', colorClass: 'bg-muted-foreground' },
-  { id: 'Diakui', title: 'Diakui', colorClass: 'bg-info' },
-  { id: 'Ditriase', title: 'Ditriase', colorClass: 'bg-info' },
-  { id: 'Dikerjakan', title: 'Dikerjakan', colorClass: 'bg-primary' },
-  { id: 'Menunggu Pemohon', title: 'Menunggu Pemohon', colorClass: 'bg-warning' },
-  { id: 'Selesai', title: 'Selesai / Ditutup / Dialihkan', colorClass: 'bg-success' },
-];
+const kanbanColumns = computed(() => categoryFilter.value === 'ALL' ? [
+  { id: 'AWAL', title: 'Awal', colorClass: 'bg-muted-foreground' },
+  { id: 'BERJALAN', title: 'Berjalan', colorClass: 'bg-primary' },
+  { id: 'AKHIR', title: 'Akhir', colorClass: 'bg-success' },
+] : appStore.phasesOf(categoryFilter.value).map(phase => ({
+  id: phase.id,
+  title: phase.name,
+  colorClass: phase.is_initial ? 'bg-muted-foreground' : phase.is_final ? 'bg-success' : phase.pauses_sla ? 'bg-warning' : 'bg-primary',
+})));
 
 const filteredTickets = computed(() => {
   return props.tickets.filter(t => {
@@ -405,43 +412,76 @@ const filteredTickets = computed(() => {
       || (t.requested_by_company || '').toLowerCase().includes(q)
       || (t.requested_by_division || '').toLowerCase().includes(q)
       || (t.requestedByDept || '').toLowerCase().includes(q);
-    const matchStatus = matchesStatusFilter(t, statusFilter.value);
+    const matchStatus = matchesStateFilter(t, statusFilter.value);
+    const matchCategory = categoryFilter.value === 'ALL' || t.category_id === categoryFilter.value;
     const matchPriority = priorityFilter.value === 'ALL' || t.p_level === priorityFilter.value;
     const matchUrgency = urgencyFilter.value === 'ALL' || t.urgency === urgencyFilter.value;
     const matchImpact = impactFilter.value === 'ALL' || t.impact === impactFilter.value;
-    return matchSearch && matchStatus && matchPriority && matchUrgency && matchImpact;
+    return matchSearch && matchStatus && matchCategory && matchPriority && matchUrgency && matchImpact;
   });
 });
 
-const getTicketsByStatus = (phase: string) => filteredTickets.value.filter(t => t.status_phase === phase);
+const getTicketsByStatus = (phase: string) => filteredTickets.value.filter(t =>
+  (categoryFilter.value === 'ALL' ? ticketState(t) : t.phase?.id) === phase);
 
-// Drag & drop antar fase: bebas maju/mundur, server yang menjaga syarat dan mencatat log FASE_DIPINDAHKAN.
 const { showError } = useModal();
 const { toast } = useToast();
 const draggedTicketId = ref<string | null>(null);
 const draggedOverCol = ref<string | null>(null);
+const draggedFromPhase = ref<string | null>(null);
+const movingTicket = ref(false);
+
+const nextPhase = (ticket: Ticket) => {
+  const phases = appStore.phasesOf(ticket.category_id);
+  const index = phases.findIndex(phase => phase.id === ticket.phase?.id);
+  return index < 0 ? undefined : phases[index + 1];
+};
+const canDrop = (phaseId: string) => {
+  const ticket = props.tickets.find(t => t.id === draggedTicketId.value);
+  return !movingTicket.value && categoryFilter.value !== 'ALL' && !!ticket
+    && ticket.category_id === categoryFilter.value && ticket.phase?.id === draggedFromPhase.value
+    && nextPhase(ticket)?.id === phaseId;
+};
+const handleDragOver = (event: DragEvent, phaseId: string) => {
+  if (!canDrop(phaseId)) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  draggedOverCol.value = phaseId;
+};
 
 const handleDragStart = (e: DragEvent, ticketId: string) => {
+  const ticket = props.tickets.find(t => t.id === ticketId);
+  if (categoryFilter.value === 'ALL' || movingTicket.value || !ticket?.phase || !nextPhase(ticket)) {
+    e.preventDefault();
+    return;
+  }
   draggedTicketId.value = ticketId;
+  draggedFromPhase.value = ticket.phase.id;
   e.dataTransfer?.setData('text/plain', ticketId);
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
 };
 const handleDragEnd = () => {
   draggedTicketId.value = null;
   draggedOverCol.value = null;
+  draggedFromPhase.value = null;
 };
 const handleDrop = async (e: DragEvent, phase: string) => {
   e.preventDefault();
-  const ticketId = e.dataTransfer?.getData('text/plain') || draggedTicketId.value;
+  if (!canDrop(phase)) return;
+  const ticketId = draggedTicketId.value;
+  const fromPhase = draggedFromPhase.value;
   handleDragEnd();
   const ticket = props.tickets.find(t => t.id === ticketId);
-  if (!ticket || ticket.status_phase === phase) return;
+  if (!ticket || !fromPhase) return;
+  movingTicket.value = true;
   try {
-    await apiFetch(`/api/tickets/${ticket.id}/move-phase`, { method: 'POST', body: { to: phase } });
+    await apiFetch(`/api/tickets/${ticket.id}/move-phase`, { method: 'POST', body: { to: phase, from_phase: fromPhase } });
     await appStore.refreshTicket(ticket.id);
-    toast(`Tiket dipindahkan ke ${phase}.`, 'success');
+    toast(`Tiket dipindahkan ke ${appStore.phasesOf(ticket.category_id).find(p => p.id === phase)?.name || phase}.`, 'success');
   } catch (err: any) {
     showError('Gagal Memindahkan Tiket', err?.data?.statusMessage || err?.message || 'Terjadi kesalahan.');
+  } finally {
+    movingTicket.value = false;
   }
 };
 </script>

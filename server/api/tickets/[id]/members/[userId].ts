@@ -17,7 +17,7 @@ export default defineEventHandler(async (event) => {
   }
 
   const ticket = await getTicketRow(db, ticketId);
-  if (isLocked(ticket)) {
+  if (await isLocked(ticket)) {
     throw createError({ statusCode: 409, statusMessage: 'Tiket SELESAI: member terkunci' });
   }
 

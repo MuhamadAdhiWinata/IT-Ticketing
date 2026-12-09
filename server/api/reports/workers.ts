@@ -22,17 +22,17 @@ export default defineEventHandler(async (event) => {
     if (ticket.assignedTo && workerMap[ticket.assignedTo]) workersOnTicket.add(ticket.assignedTo);
 
     ticket.worklogs?.forEach((wl: any) => {
-      if (workerMap[wl.workerId]) {
-        workersOnTicket.add(wl.workerId);
-        workerMap[wl.workerId].totalHours += (wl.durationMinutes || 0) / 60;
-        workerMap[wl.workerId].durations.push(wl.durationMinutes || 0);
+      if (workerMap[wl.worker_id]) {
+        workersOnTicket.add(wl.worker_id);
+        workerMap[wl.worker_id].totalHours += (wl.duration_minutes || 0) / 60;
+        workerMap[wl.worker_id].durations.push(wl.duration_minutes || 0);
       }
     });
 
     workersOnTicket.forEach(workerId => {
       workerMap[workerId].totalContributed++;
-      if (ticket.status === 'SELESAI') workerMap[workerId].completedCount++;
-      if (ticket.status === 'PROCESS' || ticket.status === 'DELEGASI') workerMap[workerId].inProgressCount++;
+      if (ticket.phase?.is_final) workerMap[workerId].completedCount++;
+      if (ticket.phase && !ticket.phase.is_initial && !ticket.phase.is_final) workerMap[workerId].inProgressCount++;
     });
   });
 

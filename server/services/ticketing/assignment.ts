@@ -3,8 +3,9 @@ import { eq } from 'drizzle-orm';
 import { tickets, ticketMembers, users, auditLogs } from '~/server/database/schema';
 import { serializeTicketMember } from '~/server/utils/serialize';
 import { createNotification } from '~/server/utils/notifications';
-import { type Actor, type DbExec, isIT, isITRole, fail, inTx, lockTicket, newId, nowTs, parse, ticketSummary } from './common';
-import { canAddMembers, canAssign, canTargetOther, notWorkPhaseMsg } from './permissions';
+import { type Actor, type DbExec, isITRole, fail, inTx, lockTicket, newId, nowTs, parse, ticketSummary } from './common';
+import { isLocked } from './permissions';
+import { assertCan, can } from '~/server/services/phases';
 
 async function requireITUser(tx: DbExec, userId: string) {
   const u = (await tx.select().from(users).where(eq(users.id, userId)))[0];
@@ -13,16 +14,15 @@ async function requireITUser(tx: DbExec, userId: string) {
   return u;
 }
 
-// Satu assignee, hanya di fase Dikerjakan. Worker mengambil untuk dirinya (hanya bila belum ada Pelaksana); PM menugaskan worker lain.
+// CLAIM hanya untuk diri sendiri dan tidak mengambil alih assignee lain.
 export async function assignTicket(actor: Actor, input: { ticketId: string; userId?: string }, exec?: DbExec) {
   const userId = parse(z.string().min(1), input.userId ?? actor.id);
   return inTx(exec, async (tx) => {
     const ticket = await lockTicket(tx, input.ticketId);
-    if (!canAssign(ticket, actor)) {
-      fail(isIT(actor) ? 409 : 403, isIT(actor) ? notWorkPhaseMsg(ticket) : 'Forbidden: butuh klaim it.access (tim IT)');
-    }
-    if (userId !== actor.id && !canTargetOther(actor)) fail(403, 'Forbidden: hanya PM yang dapat menugaskan worker lain');
-    if (userId === actor.id && !canTargetOther(actor) && ticket.assignedTo && ticket.assignedTo !== actor.id) {
+    if (await isLocked(ticket)) fail(409, 'Fase final: assignment terkunci');
+    const assigning = await can(actor, ticket, 'ASSIGN', tx);
+    await assertCan(actor, ticket, userId !== actor.id || assigning ? 'ASSIGN' : 'CLAIM', tx);
+    if (!assigning && ticket.assignedTo && ticket.assignedTo !== actor.id) {
       fail(409, 'Tiket sudah diambil worker lain; minta PM menugaskan ulang');
     }
     const target = await requireITUser(tx, userId);
@@ -50,15 +50,14 @@ export async function assignTicket(actor: Actor, input: { ticketId: string; user
   });
 }
 
-// Member pendukung, hanya di fase Dikerjakan. Worker menambah dirinya; menambah orang lain hanya PM. Yang sudah member dilewati (idempoten).
+// Member mengikuti izin CLAIM/ASSIGN; penambahan ulang idempoten.
 export async function addMembers(actor: Actor, input: { ticketId: string; userIds: string[] }, exec?: DbExec) {
   const userIds = [...new Set(parse(z.array(z.string().min(1)).min(1, 'userIds wajib diisi').max(20), input.userIds))];
   return inTx(exec, async (tx) => {
     const ticket = await lockTicket(tx, input.ticketId);
-    if (!canAddMembers(ticket, actor)) {
-      fail(isIT(actor) ? 409 : 403, isIT(actor) ? notWorkPhaseMsg(ticket) : 'Forbidden: butuh klaim it.access (tim IT)');
-    }
-    if (userIds.some(uid => uid !== actor.id) && !canTargetOther(actor)) fail(403, 'Forbidden: hanya PM yang dapat menambah worker lain');
+    if (await isLocked(ticket)) fail(409, 'Fase final: member terkunci');
+    const assigning = await can(actor, ticket, 'ASSIGN', tx);
+    await assertCan(actor, ticket, userIds.some(uid => uid !== actor.id) || assigning ? 'ASSIGN' : 'CLAIM', tx);
     const current = await tx.select().from(ticketMembers).where(eq(ticketMembers.ticketId, input.ticketId));
     const have = new Set(current.map(m => m.userId));
 

@@ -3,7 +3,7 @@
     <!-- Header -->
     <div class="flex items-center justify-between bg-surface p-6 rounded-lg border border-border shadow-xs">
       <div class="flex items-center gap-3">
-        <button @click="store.backToMainView()" class="p-2 rounded-lg bg-muted hover:bg-muted text-muted-foreground">
+        <button @click="store.backToMainView()" aria-label="Kembali" class="p-2 rounded-lg bg-muted hover:bg-muted text-muted-foreground">
           <ArrowLeft class="w-5 h-5" />
         </button>
         <div>
@@ -17,50 +17,42 @@
     <div class="bg-surface rounded-lg border border-border p-6 space-y-6 shadow-xs">
       <!-- Service View Selector -->
       <div>
-        <label class="block text-xs font-semibold text-foreground mb-2">Pilih Jenis Layanan IT</label>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <label class="block text-xs font-semibold text-foreground mb-2">Pilih Divisi Layanan</label>
+        <p v-if="store.ticketFormMasterLoading" role="status" class="text-xs text-foreground">Memuat master layanan...</p>
+        <p v-else-if="store.ticketFormMasterError" role="alert" class="text-xs text-foreground">{{ store.ticketFormMasterError }}</p>
+        <p v-else-if="!activeCategories.length" role="status" class="text-xs text-foreground">Belum ada layanan aktif. Hubungi admin master layanan.</p>
+        <button v-if="store.ticketFormMasterError" type="button" @click="reloadMaster" class="min-h-11 text-sm text-primary underline">Muat ulang master</button>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <button
+            v-for="category in activeCategories"
+            :key="category.id"
             type="button"
-            @click="serviceView = 'IT_PROGRAMMER'"
+            @click="categoryId = category.id"
+            :aria-pressed="categoryId === category.id"
+            :disabled="isSaving || !!store.ticketAwaitingAttachments || store.ticketFormMasterLoading"
             :class="[
-              'p-4 rounded-lg border text-left transition-all flex items-center gap-3',
-              serviceView === 'IT_PROGRAMMER'
-                ? 'bg-purple-50/80 dark:bg-purple-950/40 border-purple-600 ring-2 ring-purple-600/20 text-purple-700 dark:text-purple-300 font-bold'
-                : 'bg-surface border-border text-foreground'
-            ]"
-          >
-            <div class="w-10 h-10 rounded-lg bg-purple-100 dark:bg-purple-900/50 flex items-center justify-center shrink-0 text-lg">
-              💻
-            </div>
-            <div>
-              <p class="text-sm font-bold">IT Programmer</p>
-              <p class="text-xs text-muted-foreground">Aplikasi, ERP SAP, Bug, Fitur Baru</p>
-            </div>
-          </button>
-
-          <button
-            type="button"
-            @click="serviceView = 'SUPPORT_IT'"
-            :class="[
-              'p-4 rounded-lg border text-left transition-all flex items-center gap-3',
-              serviceView === 'SUPPORT_IT'
+              'p-4 rounded-lg border text-left transition-all flex items-center gap-3 focus-visible:ring-2 focus-visible:ring-primary',
+              categoryId === category.id
                 ? 'bg-primary/5 border-primary ring-2 ring-primary/20 text-primary font-bold'
                 : 'bg-surface border-border text-foreground'
             ]"
           >
-            <div class="w-10 h-10 rounded-lg bg-blue-100 dark:bg-blue-900/50 flex items-center justify-center shrink-0 text-lg">
-              🖥️
-            </div>
-            <div>
-              <p class="text-sm font-bold">Support IT</p>
-              <p class="text-xs text-muted-foreground">Hardware, Jaringan, Printer, Akun</p>
+            <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted" aria-hidden="true">
+              <CodeXml v-if="category.code === 'SW'" class="h-5 w-5" />
+              <Wrench v-else-if="category.code === 'SP'" class="h-5 w-5" />
+              <ShoppingCart v-else-if="category.code === 'PD'" class="h-5 w-5" />
+              <Layers v-else class="h-5 w-5" />
+            </span>
+            <div class="min-w-0 break-words">
+              <p class="text-sm font-bold">{{ category.name }}</p>
+              <p class="text-xs text-muted-foreground">{{ category.item_label }}</p>
             </div>
           </button>
         </div>
       </div>
 
       <!-- Auto ID Info -->
-      <div class="p-3.5 bg-muted/50 rounded-lg border border-border flex items-center justify-between gap-3 text-xs">
+      <div class="p-3.5 bg-muted/50 rounded-lg border border-border flex flex-wrap items-center justify-between gap-3 text-xs">
         <div class="min-w-0">
           <span class="text-muted-foreground">Pelapor:</span>
           <strong class="text-foreground ml-1">{{ displayPelaporName }}</strong>
@@ -69,19 +61,29 @@
             <span class="text-foreground">{{ displayPelaporOrg }}</span>
           </template>
         </div>
-        <span class="shrink-0 px-2.5 py-1 bg-blue-100 dark:bg-blue-900/40 text-primary rounded-lg font-mono font-bold text-xs">
-          {{ ticketPrefix }}-{{ ticketNumber }}
+        <span class="px-2.5 py-1 bg-blue-100 dark:bg-blue-900/40 text-primary rounded-lg font-mono font-bold text-xs">
+          {{ selectedCategory ? `Prefix ${selectedCategory.prefix}. Nomor dibuat saat disimpan.` : 'Pilih layanan untuk nomor tiket.' }}
         </span>
       </div>
 
-      <!-- Buat Atas Nama (klaim ticket.intake) -->
+      <p v-if="store.ticketFormOptionsLoading" role="status" class="text-xs text-foreground">Memuat opsi layanan...</p>
+      <p v-else-if="store.ticketFormOptionsError" role="alert" class="text-xs text-foreground">{{ store.ticketFormOptionsError }}</p>
+      <button v-if="store.ticketFormOptionsError" type="button" @click="store.loadTicketFormOptions(categoryId)" class="min-h-11 text-sm text-primary underline">Muat ulang opsi</button>
+      <p v-if="emptyOptionGroups.length" role="status" class="text-xs text-foreground">Opsi aktif belum tersedia: {{ emptyOptionGroups.join(', ') }}. Hubungi admin master opsi.</p>
+      <p v-if="requesterChannelUnavailable" role="alert" class="text-xs text-foreground">Kanal Formulir (FORM) tidak aktif atau belum tersedia untuk layanan ini. Hubungi admin master opsi sebelum membuat tiket.</p>
+      <p v-if="store.ticketAwaitingAttachments" role="alert" class="text-xs text-foreground">Tiket {{ store.ticketAwaitingAttachments.id }} sudah dibuat. Lampiran belum selesai diunggah. Klik Coba unggah lampiran untuk melanjutkan tiket yang sama.</p>
+      <fieldset :disabled="isSaving || !!store.ticketAwaitingAttachments || !formReady" class="space-y-6 min-w-0">
+      <AppSelect v-if="isIntake" v-model="channel" :options="options('CHANNEL')" label="Kanal Asal *" placeholder="-- Pilih Kanal --" />
+      <div v-else>
+        <label for="ticket-channel" class="block text-xs font-semibold text-foreground mb-1.5">Kanal Asal</label>
+        <input id="ticket-channel" :value="options('CHANNEL').find(o => o.value === 'FORM')?.label || ''" readonly class="w-full px-3 py-2.5 rounded-lg border border-border bg-muted/50 text-xs font-bold text-foreground" />
+      </div>
       <div v-if="isIntake" class="p-3.5 bg-amber-50/60 dark:bg-amber-950/20 rounded-lg border border-amber-200 dark:border-amber-800/40 space-y-2">
         <div class="flex items-center gap-2">
           <Shield class="w-4 h-4 text-warning" />
           <span class="text-xs font-bold text-amber-700 dark:text-amber-300">Kanal Asal dan Buat Atas Nama</span>
         </div>
         <p class="text-[11px] text-warning">Pilih user lain sebagai pelapor tiket. Jika tidak dipilih, tiket dibuat atas nama Anda sendiri.</p>
-        <AppSelect v-model="channel" :options="CHANNELS" label="Kanal Asal" size="sm" />
         <AppSelect
           :modelValue="behalfUserId ?? ''"
           @update:modelValue="val => behalfUserId = val || null"
@@ -100,46 +102,52 @@
           <label class="block text-xs font-semibold text-foreground mb-1.5">Unit</label>
           <div class="px-3 py-2.5 rounded-lg border border-border bg-muted/50 text-xs font-bold text-foreground">{{ pelaporIdentity.unit }}</div>
         </div>
-        <AppSelect v-else v-model="unit" :options="UNITS.map(u => ({ value: u, label: u }))" label="Unit *" placeholder="-- Pilih Unit --" />
+        <AppSelect v-else v-model="unit" :options="options('UNIT')" label="Unit *" placeholder="-- Pilih Unit --" />
       </div>
 
       <!-- Kontak -->
       <div>
-        <label class="block text-xs font-semibold text-foreground mb-1.5">Kontak yang Dapat Dihubungi <span class="text-red-500">*</span></label>
+        <label for="ticket-contact" class="block text-xs font-semibold text-foreground mb-1.5">Nomor Telepon <span class="text-red-500">*</span></label>
         <input
+          id="ticket-contact"
           v-model="contact"
-          maxlength="255"
-          type="text"
-          placeholder="Cth: 0812xxxxxxx atau nama@perusahaan.co.id"
+          maxlength="40"
+          type="tel"
+          autocomplete="tel"
           class="w-full px-4 py-3 rounded-lg border border-border bg-surface text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary transition-all font-medium"
         />
+      </div>
+      <div>
+        <label for="ticket-email" class="block text-xs font-semibold text-foreground mb-1.5">Email (opsional)</label>
+        <input id="ticket-email" v-model="contactEmail" type="email" autocomplete="email" maxlength="255" class="w-full px-4 py-3 rounded-lg border border-border bg-surface text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary" />
       </div>
 
       <!-- Title -->
       <div>
-        <label class="flex justify-between text-xs font-semibold text-foreground mb-1.5">
+        <label for="ticket-title" class="flex justify-between text-xs font-semibold text-foreground mb-1.5">
           <span>Judul Kendala / Permintaan <span class="text-red-500">*</span></span>
           <span :class="title.length >= 120 ? 'text-red-500' : 'text-muted-foreground font-normal'">{{ title.length }}/120</span>
         </label>
         <input 
+          id="ticket-title"
           v-model="title"
           maxlength="120"
           type="text" 
-          placeholder="Cth: Printer lantai 2 macet tidak bisa cetak warna"
           class="w-full px-4 py-3 rounded-lg border border-border bg-surface text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary transition-all font-medium"
         />
       </div>
 
       <!-- Aplikasi/Kendala & Modul Row -->
-      <div :class="[currentSubmodules.length || serviceView === 'IT_PROGRAMMER' ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1', 'grid gap-4']">
+      <div v-if="!profile.isProcurement || currentProjectKendala.length" :class="[currentSubmodules.length ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1', 'grid gap-4']">
         <AppSelect
           v-model="projectKendala"
           :options="currentProjectKendala"
-          :label="serviceView === 'SUPPORT_IT' ? 'Kendala' : 'Aplikasi'"
-          :placeholder="serviceView === 'SUPPORT_IT' ? '-- Pilih Kendala --' : '-- Pilih Aplikasi --'"
+          :label="`${selectedCategory?.item_label || 'Aplikasi/Kendala'} *`"
+          :placeholder="`-- Pilih ${selectedCategory?.item_label || 'Aplikasi/Kendala'} --`"
         />
+        <p v-if="!currentProjectKendala.length" role="status" class="text-xs text-foreground">Master {{ selectedCategory?.item_label || 'Aplikasi/Kendala' }} belum tersedia. Hubungi admin layanan.</p>
         <AppSelect
-          v-if="serviceView === 'IT_PROGRAMMER' || currentSubmodules.length"
+          v-if="currentSubmodules.length"
           v-model="submodule"
           :options="currentSubmodules"
           label="Modul (opsional)"
@@ -148,36 +156,49 @@
       </div>
 
       <!-- Lokasi / Cabang atau bagian -->
-      <div>
-        <label class="block text-xs font-semibold text-foreground mb-1.5">
-          {{ serviceView === 'SUPPORT_IT' ? 'Lokasi / Ruangan Anda' : 'Cabang atau Bagian (opsional)' }}
-          <span v-if="serviceView === 'SUPPORT_IT'" class="text-red-500">*</span>
+      <div v-if="!profile.isProcurement || selectedCategory?.require_location">
+        <label for="ticket-location" class="block text-xs font-semibold text-foreground mb-1.5">
+          {{ selectedCategory?.require_location ? 'Lokasi / Ruangan Anda' : 'Cabang atau Bagian (opsional)' }}
+          <span v-if="selectedCategory?.require_location" class="text-red-500">*</span>
         </label>
         <input 
+          id="ticket-location"
           v-model="location"
           type="text" 
-          :placeholder="serviceView === 'SUPPORT_IT' ? 'Cth: Lantai 3, Ruang Finance' : 'Cth: Cabang Yogyakarta, bagian Akademik'"
           class="w-full px-4 py-3 rounded-lg border border-border bg-surface text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary transition-all font-medium"
         />
       </div>
 
       <!-- Yang terjadi / seharusnya -->
-      <div>
-        <label class="block text-xs font-semibold text-foreground mb-1.5">
+      <div v-if="profile.isProcurement" class="space-y-6">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <AppSelect v-model="requestKind" :options="options('REQUEST_KIND')" label="Jenis Permintaan *" />
+          <AppSelect v-model="requestNature" :options="options('REQUEST_NATURE')" label="Sifat Permintaan *" />
+        </div>
+        <div ref="uploadSection" role="group" aria-label="Catatan dan lampiran pengadaan">
+          <p class="text-xs font-semibold text-foreground mb-1.5">Catatan * (perangkat, spesifikasi, jumlah kebutuhan)</p>
+          <p class="text-xs text-muted-foreground mb-1.5">Lampirkan minimal satu berkas melalui tombol Lampirkan Berkas.</p>
+          <RichTextEditor v-model="description" v-model:files="pendingFiles" :readonly="isSaving || !!store.ticketAwaitingAttachments || !formReady" placeholder="Tulis perangkat, spesifikasi, dan jumlah kebutuhan" />
+        </div>
+      </div>
+      <div v-else>
+        <label for="ticket-description" class="block text-xs font-semibold text-foreground mb-1.5">
           Yang Terjadi <span class="text-red-500">*</span>
         </label>
         <textarea
+          id="ticket-description"
           v-model="description"
           rows="4"
           placeholder="Jelaskan apa yang terjadi..."
           class="w-full px-4 py-3 rounded-lg border border-border bg-surface text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary transition-all font-medium resize-none"
         ></textarea>
       </div>
-      <div>
-        <label class="block text-xs font-semibold text-foreground mb-1.5">
-          Yang Seharusnya Terjadi <span class="text-red-500">*</span>
+      <div v-if="!profile.isProcurement">
+        <label for="ticket-expected" class="block text-xs font-semibold text-foreground mb-1.5">
+          Yang Seharusnya Terjadi <span v-if="profile.requiresExpectedBehavior" class="text-red-500">*</span><span v-else> (opsional)</span>
         </label>
         <textarea
+          id="ticket-expected"
           v-model="expectedBehavior"
           rows="3"
           placeholder="Jelaskan hasil yang diharapkan..."
@@ -186,37 +207,38 @@
       </div>
 
       <!-- Sejak kapan, terdampak, status pekerjaan -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <div v-if="profile.requiresIncidentFields" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
-          <label class="block text-xs font-semibold text-foreground mb-1.5">Sejak Kapan <span class="text-red-500">*</span></label>
+          <label for="ticket-since" class="block text-xs font-semibold text-foreground mb-1.5">Sejak Kapan <span class="text-red-500">*</span></label>
           <input
+            id="ticket-since"
             v-model="sinceAt"
             type="datetime-local"
             :max="nowLocal"
             class="w-full px-3 py-2.5 rounded-lg border border-border bg-surface text-foreground text-xs font-medium focus:outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
-        <AppSelect v-model="affectedScope" :options="AFFECTED_SCOPES" label="Jumlah Terdampak *" placeholder="-- Pilih --" />
+        <AppSelect v-model="affectedScope" :options="options('AFFECTED_SCOPE')" label="Jumlah Terdampak *" placeholder="-- Pilih --" />
       </div>
-      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <AppSelect v-model="workStatus" :options="WORK_STATUSES" label="Pekerjaan Masih Bisa Berjalan? *" placeholder="-- Pilih --" />
+      <div v-if="profile.requiresIncidentFields" class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <AppSelect v-model="workStatus" :options="options('WORK_STATUS')" label="Pekerjaan Masih Bisa Berjalan? *" placeholder="-- Pilih --" />
         <label class="flex items-center gap-2 text-xs font-semibold text-foreground sm:pt-6">
           <input v-model="isEvent" type="checkbox" class="rounded border-border" />
-          Sedang ujian / tryout (Acara)
+          Event (Sedang Digunakan)
         </label>
       </div>
-      <div v-if="workStatus === 'TERGANGGU'">
-        <label class="block text-xs font-semibold text-foreground mb-1.5">Cara Lain yang Dipakai <span class="text-red-500">*</span></label>
+      <div v-if="profile.requiresIncidentFields && workStatus === 'TERGANGGU'">
+        <label for="ticket-workaround" class="block text-xs font-semibold text-foreground mb-1.5">Cara Lain yang Dipakai <span class="text-red-500">*</span></label>
         <input
+          id="ticket-workaround"
           v-model="workaround"
           type="text"
-          placeholder="Cth: sementara input manual lewat Excel"
           class="w-full px-4 py-3 rounded-lg border border-border bg-surface text-foreground text-sm focus:outline-none focus:ring-2 focus:ring-primary font-medium"
         />
       </div>
 
       <!-- Bukti -->
-      <div ref="uploadSection" class="space-y-1.5">
+      <div v-if="profile.requiresIncidentFields" ref="uploadSection" class="space-y-1.5" role="group" aria-label="Bukti kendala">
         <label class="block text-[11px] font-bold text-foreground">
           Bukti <span class="text-red-500">*</span>
           <span class="text-muted-foreground font-normal">(tulis langkah, sisipkan gambar, atau lampirkan berkas; minimal salah satu)</span>
@@ -224,9 +246,17 @@
         <RichTextEditor
           v-model="evidenceSteps"
           v-model:files="pendingFiles"
+          :readonly="isSaving || !!store.ticketAwaitingAttachments || !formReady"
           placeholder="Langkah untuk mengulang kendala..."
           :upload="uploadInlineImage"
         />
+      </div>
+      </fieldset>
+
+      <div v-if="store.ticketAwaitingAttachments && store.ticketAttachmentQueue.length" class="space-y-2">
+        <label for="retry-attachments" class="block text-xs font-semibold text-foreground">Ganti lampiran yang gagal (maksimal total 50 MB)</label>
+        <input id="retry-attachments" type="file" multiple :disabled="isSaving" @change="replaceFailedAttachments" class="block min-h-11 max-w-full text-sm text-foreground" />
+        <p class="text-xs text-muted-foreground">{{ store.ticketAttachmentQueue.map(p => p.file.name).join(', ') }}</p>
       </div>
 
       <!-- Submit Buttons -->
@@ -234,9 +264,10 @@
         <button
           type="button"
           @click="handleSubmit()"
-          class="px-6 py-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold transition-colors shadow-md"
+          :disabled="isSaving || (!store.ticketAwaitingAttachments && !formReady)"
+          class="px-6 py-3 rounded-lg bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold transition-colors shadow-md disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-primary"
         >
-          Simpan
+          {{ isSaving ? 'Menyimpan...' : store.ticketAwaitingAttachments ? 'Coba unggah lampiran' : 'Simpan' }}
         </button>
       </div>
     </div>
@@ -292,12 +323,12 @@
 
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue';
-import { ArrowLeft, CheckCircle2, Eye, X, Shield, AlertTriangle } from 'lucide-vue-next';
+import { ArrowLeft, CheckCircle2, Eye, X, Shield, CodeXml, Wrench, ShoppingCart, Layers } from 'lucide-vue-next';
 import { useAppStore } from '~/stores/app';
 import { apiFetch } from '~/services/api';
 import { useModal } from '~/composables/useModal';
-import type { Ticket, PendingAttachment } from '~/types';
-import { UNITS, AFFECTED_SCOPES, WORK_STATUSES, CHANNELS } from '~/utils/ticketSpec';
+import type { Ticket, PendingAttachment, OptionGroupKey } from '~/types';
+import { getFormProfile } from '~/utils/formProfile';
 import { formatOrgLabel, formatRequesterIdentity } from '~/utils/identity';
 import AppSelect from '~/components/common/AppSelect.vue';
 import RichTextEditor from '~/components/common/RichTextEditor.vue';
@@ -306,13 +337,25 @@ import { isRichTextEmpty } from '~/utils/richText';
 import { useAuthStore } from '~/stores/auth';
 
 const store = useAppStore();
-const { showError, showSuccess } = useModal();
+const { showError } = useModal();
 const isIntake = computed(() => useAuthStore().isIntake);
 const isOpen = computed(() => store.activeView === 'create-ticket');
 
-const serviceView = ref<'SUPPORT_IT' | 'IT_PROGRAMMER'>('IT_PROGRAMMER');
-const ticketPrefix = computed(() => serviceView.value === 'SUPPORT_IT' ? 'TIKSP' : 'TIKPG');
-const ticketNumber = ref(Math.floor(100000 + Math.random() * 900000));
+const categoryId = ref('');
+const activeCategories = computed(() => store.categories.filter(c => c.is_active).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)));
+const selectedCategory = computed(() => activeCategories.value.find(c => c.id === categoryId.value));
+const profile = computed(() => getFormProfile(selectedCategory.value?.code));
+const options = (group: OptionGroupKey) => (store.ticketFormOptions[group] || []).filter(o => o.is_active);
+const requesterChannelUnavailable = computed(() => !isIntake.value && !!categoryId.value
+  && store.ticketFormOptionsCategoryId === categoryId.value && !options('CHANNEL').some(o => o.value === 'FORM'));
+const requiredOptionGroups = computed<OptionGroupKey[]>(() => [
+  'UNIT', 'CHANNEL', ...(profile.value.isProcurement ? ['REQUEST_KIND', 'REQUEST_NATURE'] as const : ['AFFECTED_SCOPE', 'WORK_STATUS'] as const),
+]);
+const emptyOptionGroups = computed(() => store.ticketFormOptionsCategoryId === categoryId.value && categoryId.value
+  ? requiredOptionGroups.value.filter(group => !options(group).length) : []);
+const formReady = computed(() => !!selectedCategory.value && !store.ticketFormMasterLoading && !store.ticketFormMasterError
+  && !store.ticketFormOptionsLoading && !store.ticketFormOptionsError && store.ticketFormOptionsCategoryId === categoryId.value
+  && !requesterChannelUnavailable.value && !emptyOptionGroups.value.length && (profile.value.isProcurement || !!currentProjectKendala.value.length));
 const behalfUserId = ref<string | null>(null);
 const isSaving = ref(false);
 
@@ -343,6 +386,9 @@ const expectedBehavior = ref('');
 const unit = ref('');
 const channel = ref('FORM');
 const contact = ref('');
+const contactEmail = ref('');
+const requestKind = ref('');
+const requestNature = ref('');
 const sinceAt = ref('');
 const affectedScope = ref('');
 const workStatus = ref('');
@@ -354,61 +400,109 @@ const pendingFiles = ref<PendingAttachment[]>([]);
 const createdTicketSuccess = ref<Ticket | null>(null);
 const uploadSection = ref<HTMLElement | null>(null);
 
-const currentProjectKendala = computed(() => {
-  const targetCatName = serviceView.value === 'SUPPORT_IT' ? 'Support IT' : 'IT Programmer';
-  const targetCategory = store.categories.find(c => c.name.toLowerCase() === targetCatName.toLowerCase());
-  
-  if (!targetCategory) return [];
-
-  const storeSubs = store.projectKendala
-    .filter(s => s.category_id === targetCategory.id)
-    .map(s => s.name);
-
-  return storeSubs;
-});
+const currentProjectKendala = computed(() => store.projectKendala.filter(s => s.category_id === categoryId.value).map(s => s.name));
 
 const currentSubmodules = computed(() => {
-  const parent = store.projectKendala.find(s => s.name === projectKendala.value);
+  const parent = store.projectKendala.find(s => s.category_id === categoryId.value && s.name === projectKendala.value);
   if (!parent) return [];
   return store.submodules
     .filter(m => m.project_kendala_id === parent.id)
     .map(m => m.name);
 });
 
-watch(serviceView, (newView) => {
+watch(categoryId, (id) => {
   projectKendala.value = '';
   submodule.value = '';
-  if (newView === 'SUPPORT_IT') {
-    location.value = 'Lantai 2'; // Reset location for Support IT
-  } else {
-    location.value = ''; // Clear location for IT Programmer
+  location.value = '';
+  expectedBehavior.value = '';
+  sinceAt.value = '';
+  affectedScope.value = '';
+  workStatus.value = '';
+  workaround.value = '';
+  isEvent.value = false;
+  requestKind.value = '';
+  requestNature.value = '';
+  void store.loadTicketFormOptions(id);
+});
+
+watch(activeCategories, categories => {
+  if (categoryId.value && !categories.some(c => c.id === categoryId.value)) categoryId.value = '';
+});
+
+watch([() => store.ticketFormOptions, isIntake], () => {
+  for (const [group, field] of [
+    ['UNIT', unit], ['CHANNEL', channel], ['AFFECTED_SCOPE', affectedScope], ['WORK_STATUS', workStatus],
+    ['REQUEST_KIND', requestKind], ['REQUEST_NATURE', requestNature],
+  ] as const) {
+    if (!options(group).some(o => o.value === field.value)) field.value = '';
   }
-}, { immediate: true });
+  if (!isIntake.value && store.ticketFormOptionsCategoryId === categoryId.value) {
+    channel.value = options('CHANNEL').some(o => o.value === 'FORM') ? 'FORM' : '';
+  }
+});
+
+const reloadMaster = async () => {
+  await store.loadTicketFormMaster();
+  if (categoryId.value) await store.loadTicketFormOptions(categoryId.value);
+};
+watch(isOpen, open => { if (open) void reloadMaster(); }, { immediate: true });
 
 watch(projectKendala, () => {
   submodule.value = '';
 });
 
-const handleSubmit = async () => {
-  const missing = (msg: string) => { showError('Formulir Tidak Lengkap', msg); return true; };
-  if (!pelaporIdentity.value?.unit && !unit.value) return void missing('Mohon pilih Unit.');
-  if (!projectKendala.value.trim()) {
-    return void missing(serviceView.value === 'SUPPORT_IT' ? 'Mohon pilih Kendala yang dialami.' : 'Mohon pilih Aplikasi yang sedang dikerjakan.');
+const validAttachments = (files: PendingAttachment[]) => {
+  if (files.reduce((total, p) => total + p.file.size, 0) > 50 * 1024 * 1024) {
+    showError('Lampiran Terlalu Besar', 'Pilih berkas dengan ukuran total maksimal 50 MB.');
+    return false;
   }
-  if (!contact.value.trim()) return void missing('Mohon isi Kontak yang dapat dihubungi.');
+  return true;
+};
+const replaceFailedAttachments = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const files = Array.from(input.files ?? []).map(file => ({ file }));
+  input.value = '';
+  if (!files.length || !validAttachments(files)) return;
+  store.ticketAttachmentQueue = files;
+  pendingFiles.value = files;
+};
+
+const handleSubmit = async () => {
+  if (isSaving.value || createdTicketSuccess.value) return;
+  if (!validAttachments(store.ticketAwaitingAttachments ? store.ticketAttachmentQueue : pendingFiles.value)) return;
+  if (store.ticketAwaitingAttachments) return void await createTicket();
+  const missing = (msg: string) => { showError('Formulir Tidak Lengkap', msg); return true; };
+  if (!formReady.value) return void missing('Pilih layanan aktif dan tunggu master selesai dimuat.');
+  if (!options('UNIT').some(o => o.value === (pelaporIdentity.value?.unit || unit.value))) return void missing('Unit pelapor tidak tersedia pada layanan ini. Pilih unit aktif atau hubungi admin untuk memperbarui unit akun.');
+  if (!options('CHANNEL').some(o => o.value === channel.value)) return void missing('Mohon pilih Kanal Asal.');
+  if ((!profile.value.isProcurement || currentProjectKendala.value.length) && !currentProjectKendala.value.includes(projectKendala.value)) {
+    return void missing(`Mohon pilih ${selectedCategory.value?.item_label || 'Aplikasi/Kendala'} yang tersedia.`);
+  }
+  if (submodule.value && !currentSubmodules.value.includes(submodule.value)) return void missing('Modul tidak tersedia. Pilih ulang modul.');
+  const phone = contact.value.trim();
+  if (!/^[+\d\s-]+$/.test(phone) || phone.replace(/\D/g, '').length < 8 || phone.replace(/\D/g, '').length > 20) return void missing('Nomor telepon wajib berisi 8–20 digit; hanya angka, +, spasi, dan - diperbolehkan.');
+  if (contactEmail.value.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.value.trim())) return void missing('Format email tidak valid.');
   if (!title.value.trim()) return void missing('Mohon isi Judul (maksimal 120 karakter).');
-  if (!description.value.trim()) return void missing('Mohon isi "Yang Terjadi".');
-  if (!expectedBehavior.value.trim()) return void missing('Mohon isi "Yang Seharusnya Terjadi".');
-  if (!sinceAt.value) return void missing('Mohon isi "Sejak Kapan".');
-  if (!affectedScope.value) return void missing('Mohon pilih "Jumlah Terdampak".');
-  if (!workStatus.value) return void missing('Mohon pilih status pekerjaan.');
-  if (workStatus.value === 'TERGANGGU' && !workaround.value.trim()) return void missing('Mohon isi "Cara Lain yang Dipakai".');
-  if (isRichTextEmpty(evidenceSteps.value) && pendingFiles.value.length === 0) {
+  if (selectedCategory.value?.require_location && !location.value.trim()) return void missing('Mohon isi Lokasi / Ruangan Anda.');
+  if (isRichTextEmpty(description.value)) return void missing(profile.value.isProcurement ? 'Mohon isi Catatan perangkat, spesifikasi, dan jumlah kebutuhan.' : 'Mohon isi "Yang Terjadi".');
+  if (profile.value.requiresExpectedBehavior && !expectedBehavior.value.trim()) return void missing('Mohon isi "Yang Seharusnya Terjadi".');
+  if (profile.value.isProcurement) {
+    if (!options('REQUEST_KIND').some(o => o.value === requestKind.value)) return void missing('Mohon pilih Jenis Permintaan.');
+    if (!options('REQUEST_NATURE').some(o => o.value === requestNature.value)) return void missing('Mohon pilih Sifat Permintaan.');
+    if (!pendingFiles.value.length) return void missing('Pengadaan wajib memiliki minimal satu lampiran berkas.');
+  }
+  if (profile.value.requiresIncidentFields) {
+    if (!sinceAt.value || !Number.isFinite(new Date(sinceAt.value).getTime()) || new Date(sinceAt.value).getTime() > Date.now()) return void missing('Isi "Sejak Kapan" dengan waktu yang tidak melebihi sekarang.');
+    if (!options('AFFECTED_SCOPE').some(o => o.value === affectedScope.value)) return void missing('Mohon pilih "Jumlah Terdampak".');
+    if (!options('WORK_STATUS').some(o => o.value === workStatus.value)) return void missing('Mohon pilih status pekerjaan.');
+    if (workStatus.value === 'TERGANGGU' && !workaround.value.trim()) return void missing('Mohon isi "Cara Lain yang Dipakai".');
+  }
+  if (profile.value.requiresIncidentFields && isRichTextEmpty(evidenceSteps.value) && pendingFiles.value.length === 0) {
     showError('Bukti Wajib', 'Unggah berkas atau tulis langkah sebagai bukti (minimal salah satu).');
     nextTick(() => uploadSection.value?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
     return;
   }
-  await createTicket(false);
+  await createTicket();
 };
 
 // Tiket belum ada: server menyimpan gambar ke folder draft dan hanya mengembalikan URL.
@@ -426,49 +520,61 @@ const uploadInlineImage = async (file: File): Promise<string> => {
   }
 };
 
-const createTicket = async (shouldIssue: boolean = false) => {
+const createTicket = async () => {
   isSaving.value = true;
   try {
     const ticketPayload = {
       title: title.value.trim(),
       contact: contact.value.trim(),
-      category: serviceView.value === 'SUPPORT_IT' ? 'Support IT' : 'IT Programmer',
-      project_kendala: projectKendala.value,
-      submodule: submodule.value,
-      location: location.value.trim(),
+      contact_email: contactEmail.value.trim() || undefined,
+      category_id: categoryId.value,
+      project_kendala: projectKendala.value || undefined,
+      submodule: submodule.value || undefined,
+      location: !profile.value.isProcurement || selectedCategory.value?.require_location ? location.value.trim() : undefined,
       description: description.value.trim(),
-      expected_behavior: expectedBehavior.value.trim(),
       unit: pelaporIdentity.value?.unit || unit.value || undefined,
-      since_at: sinceAt.value,
-      affected_scope: affectedScope.value,
-      work_status: workStatus.value,
-      workaround: workStatus.value === 'TERGANGGU' ? workaround.value.trim() : null,
-      is_event: isEvent.value,
-      evidence_steps: isRichTextEmpty(evidenceSteps.value) ? null : evidenceSteps.value,
-      channel: isIntake.value ? channel.value : undefined,
+      channel: channel.value,
+      ...(profile.value.isProcurement ? {
+        request_kind: requestKind.value,
+        request_nature: requestNature.value,
+      } : { expected_behavior: expectedBehavior.value.trim() || undefined }),
+      ...(profile.value.requiresIncidentFields ? {
+        since_at: sinceAt.value,
+        affected_scope: affectedScope.value,
+        work_status: workStatus.value,
+        workaround: workStatus.value === 'TERGANGGU' ? workaround.value.trim() : null,
+        is_event: isEvent.value,
+        evidence_steps: isRichTextEmpty(evidenceSteps.value) ? null : evidenceSteps.value,
+      } : {}),
     };
-    const newTicket = await store.addTicket(ticketPayload, shouldIssue, behalfUserId.value || null, pendingFiles.value.length);
+    const newTicket = store.ticketAwaitingAttachments || await store.addTicket(ticketPayload, false, behalfUserId.value || null, pendingFiles.value.length);
     if (newTicket) {
-      if (pendingFiles.value.length > 0) {
+      if (!store.ticketAwaitingAttachments) {
+        store.ticketAwaitingAttachments = newTicket;
+        store.ticketAttachmentQueue = [...pendingFiles.value];
+      }
+      if (store.ticketAttachmentQueue.length > 0) {
         const fd = new FormData();
         fd.append('ticketId', newTicket.id);
         fd.append('stage', 'Baru');
         fd.append('visibility', 'USER_VISIBLE');
-        for (const pf of pendingFiles.value) {
+        for (const pf of store.ticketAttachmentQueue) {
           fd.append('files', pf.file);
         }
         await apiFetch('/api/upload', {
           method: 'POST',
           body: fd,
         });
+        store.ticketAttachmentQueue = [];
         await store.refreshTicket(newTicket.id);
       }
       createdTicketSuccess.value = newTicket;
+      store.ticketAwaitingAttachments = null;
     } else {
       showError('Gagal Membuat Tiket', 'Terjadi kesalahan saat membuat tiket.');
     }
   } catch (e: any) {
-    showError('Gagal', e?.message || 'Terjadi kesalahan.');
+    showError(store.ticketAwaitingAttachments ? 'Lampiran Belum Terunggah' : 'Gagal', e?.data?.statusMessage || e?.message || 'Terjadi kesalahan.');
   } finally {
     isSaving.value = false;
   }
@@ -492,6 +598,13 @@ const closeSuccessModalAndGoMain = () => {
 const resetForm = () => {
   title.value = '';
   contact.value = '';
+  contactEmail.value = '';
+  requestKind.value = '';
+  requestNature.value = '';
+  projectKendala.value = '';
+  submodule.value = '';
+  location.value = '';
+  unit.value = '';
   description.value = '';
   expectedBehavior.value = '';
   sinceAt.value = '';
@@ -500,7 +613,7 @@ const resetForm = () => {
   workaround.value = '';
   isEvent.value = false;
   evidenceSteps.value = '';
-  channel.value = 'FORM';
+  channel.value = options('CHANNEL').some(o => o.value === 'FORM') ? 'FORM' : '';
   pendingFiles.value = [];
   behalfUserId.value = null;
 };

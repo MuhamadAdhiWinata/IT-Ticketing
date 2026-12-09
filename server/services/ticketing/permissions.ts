@@ -1,94 +1,82 @@
-import { canTriageRole } from '~/utils/roles';
-import { PHASES, derivePhase, type Phase, type StatusSource } from '~/utils/ticketSpec';
-import { getValidTransitions } from '~/server/utils/ticket-lifecycle';
-import { type Actor, type DbExec, getMemberIds, getTicketRow, isIT } from './common';
+import type { PhaseTicketRef } from '~/types';
+import { eq } from 'drizzle-orm';
+import { db } from '~/server/database/client';
+import { ticketPhaseLog } from '~/server/database/schema';
+import { allowedActions, can, getPhases, nextPhase, phaseOf, requiredPending } from '~/server/services/phases';
+import { type Actor, type DbExec, fail, getMemberIds, getTicketRow, isIT } from './common';
+import { isDutyRole } from '~/utils/roles';
 
-type TicketLike = { status: string; requestedBy: string; createdBy: string; assignedTo: string | null } & Partial<StatusSource>;
-
-// Tahap log/berkas = fase tiket. Boleh mencatat di fase saat ini dan fase sebelumnya, tidak di fase yang belum tercapai.
-export function activityStagesFor(t: StatusSource): Phase[] {
-  return PHASES.slice(0, PHASES.indexOf(derivePhase(t)) + 1);
+export async function activityStagesFor(t: PhaseTicketRef, exec: DbExec = db): Promise<string[]> {
+  const phase = await phaseOf(t);
+  if (!phase || phase.isInitial) return [];
+  const log = await exec.select({ phaseId: ticketPhaseLog.phaseId }).from(ticketPhaseLog).where(eq(ticketPhaseLog.ticketId, t.id));
+  const visited = new Set([phase.id, ...log.map(row => row.phaseId)]);
+  return (await getPhases(phase.categoryId)).filter(p => !p.isInitial && visited.has(p.id)).map(p => p.name);
 }
 
-export const defaultActivityStage = (t: StatusSource): Phase => derivePhase(t);
-
-// Rule 06/07: assignment & member terkunci setelah SELESAI.
-export const isLocked = (t: TicketLike) => t.status === 'SELESAI';
-export const isRequesterSide = (t: TicketLike, a: Actor) => t.requestedBy === a.id || t.createdBy === a.id;
-
-export function canViewTicket(t: TicketLike, a: Actor) {
-  return isIT(a) || isRequesterSide(t, a);
+export async function defaultActivityStage(t: PhaseTicketRef) {
+  const phase = await phaseOf(t);
+  if (!phase || phase.isInitial) fail(409, 'Proses belum tersedia: tiket masih di fase awal');
+  return phase.name;
 }
 
-// Ambil tiket dan penugasan hanya di fase Dikerjakan; fase Baru sampai Ditriase adalah pekerjaan PM.
-export const isWorkPhase = (t: TicketLike) => derivePhase(t as StatusSource) === 'Dikerjakan';
-
-export function canAddMembers(t: TicketLike, a: Actor) {
-  return isWorkPhase(t) && isIT(a);
+export const isLocked = async (t: PhaseTicketRef) => !!(await phaseOf(t))?.isFinal;
+export const isDelegated = (t: { delegatedAt?: string | null; returnedAt?: string | null }) => !!t.delegatedAt && (!t.returnedAt || t.returnedAt < t.delegatedAt);
+export const isRequesterSide = (t: { requestedBy: string; createdBy: string }, a: Actor) => t.requestedBy === a.id || t.createdBy === a.id;
+export const canViewTicket = (t: { requestedBy: string; createdBy: string }, a: Actor) => isIT(a) || isRequesterSide(t, a);
+export async function isWorkPhase(t: PhaseTicketRef) {
+  const phase = await phaseOf(t);
+  return !!phase && !phase.isInitial && !phase.isFinal && phase.actions.some(a => a.key === 'CLAIM' || a.key === 'ASSIGN');
 }
+export const canAssign = async (t: PhaseTicketRef, a: Actor, exec?: DbExec) =>
+  !(await isLocked(t)) && ((await can(a, t, 'ASSIGN', exec)) || (await can(a, t, 'CLAIM', exec)));
+export const canAddMembers = canAssign;
 
-export function canAssign(t: TicketLike, a: Actor) {
-  return isWorkPhase(t) && isIT(a);
-}
-
-export const notWorkPhaseMsg = (t: TicketLike) =>
-  isLocked(t) ? 'Tiket SELESAI: assignment terkunci' : `Ambil tiket dan penugasan hanya di fase Dikerjakan (fase saat ini: ${derivePhase(t as StatusSource)})`;
-
-// Worker hanya boleh mengambil untuk dirinya; PM (klaim ticket.triage) menugaskan worker lain.
-export function canTargetOther(a: Actor) {
-  return canTriageRole(a.role, a.dutyActive);
-}
-
-export interface AllowedActions {
-  ticket_id: string;
-  status: string;
-  phase: string;
-  is_assignee: boolean;
-  is_member: boolean;
-  transitions: { to: string; tool: string; note?: string }[];
-  actions: Record<string, { allowed: boolean; reason?: string; stages?: string[] }>;
-  rules: string[];
-}
-
-export async function getAllowedActions(exec: DbExec, actor: Actor, ticketId: string): Promise<AllowedActions> {
+export async function getAllowedActions(exec: DbExec, actor: Actor, ticketId: string) {
   const t = await getTicketRow(exec, ticketId);
+  if (!canViewTicket(t, actor)) fail(403, 'Forbidden: bukan pihak tiket ini');
   const members = await getMemberIds(exec, ticketId);
+  const phase = await phaseOf(t);
+  const delegated = isDelegated(t);
+  const blocked = new Set<string>([
+    ...(isDutyRole(actor.role, actor.dutyActive) ? [] : ['DUTY_CONFIRM']),
+    ...(delegated ? ['SEND_TO_REQUESTER', 'TRANSFER', 'FINISH'] : []),
+  ]);
+  const keys = (await allowedActions(actor, t, exec)).filter(k => !blocked.has(k));
   const it = isIT(actor);
-  const need = (ok: boolean, reason: string) => (ok ? { allowed: true } : { allowed: false, reason });
-  const notIT = 'Hanya tim IT (klaim it.access)';
-
-  const transitions = it
-    ? getValidTransitions(t.status).map(to => ({
-        to,
-        tool: t.status === 'SELESAI' ? 'reopen_ticket' : 'transition_ticket_status',
-        ...(to === 'DELEGASI' ? { note: 'delegation (vendor/teknisi) opsional' } : {}),
-      }))
-    : [];
-
-  const stages = activityStagesFor(t);
+  const process = it && !!phase && !phase.isInitial;
+  const initialEvidence = !!phase?.isInitial && isRequesterSide(t, actor);
+  const need = (ok: boolean, reason: string) => ok ? { allowed: true } : { allowed: false, reason };
+  const stages = await activityStagesFor(t, exec);
+  const next = phase && !phase.isFinal ? await nextPhase(phase.id) : null;
+  const pending = phase ? requiredPending(t, phase) : [];
+  const finish = keys.includes('FINISH') && !phase?.isFinal && !pending.length && (!phase?.actions.some(a => a.key === 'REQUESTER_REVIEW') || !!t.verifiedAt) && (t.solutionType !== 'SEMENTARA' || !!t.techDebtUrl);
+  const advance = it && !!next && !pending.length && (!phase?.isInitial || keys.includes('ACKNOWLEDGE')) && (!next.isFinal || finish);
+  const transitions: { action: string; tool: 'run_ticket_action'; note?: string }[] = [];
+  if (it && keys.includes('REOPEN') && phase?.isFinal) transitions.push({ action: 'REOPEN', tool: 'run_ticket_action' });
+  if (!delegated && advance && next) transitions.push({ action: 'NEXT_PHASE', tool: 'run_ticket_action', note: `Fase berikutnya: ${next.name}` });
+  if (!delegated && it && (finish || (phase?.isFinal && keys.includes('FINISH')))) transitions.push({ action: 'FINISH', tool: 'run_ticket_action' });
+  if (it && keys.includes('DELEGATE') && !phase?.isFinal) {
+    if (delegated) transitions.push({ action: 'RETURN_DELEGATION', tool: 'run_ticket_action' });
+    else transitions.push({ action: 'DELEGATE', tool: 'run_ticket_action', note: 'delegation wajib untuk DELEGATE' });
+  }
   return {
-    ticket_id: t.id,
-    status: t.status,
-    phase: derivePhase(t),
-    is_assignee: t.assignedTo === actor.id,
-    is_member: members.includes(actor.id),
-    transitions,
+    ticket_id: t.id, phase_id: t.phaseId, phase: phase?.name ?? '', outcome: t.outcome, allowed_actions: keys,
+    next_phase: next ? { id: next.id, name: next.name, allowed: !delegated && advance } : null,
+    required_pending: pending, is_assignee: t.assignedTo === actor.id, is_member: members.includes(actor.id), transitions,
     actions: {
-      add_ticket_activity: { ...need(it, notIT), stages },
-      log_work_time: { ...need(it, notIT), stages },
+      add_ticket_activity: { ...need(process, 'Hanya IT setelah fase awal'), stages },
+      log_work_time: { ...need(process, 'Hanya IT setelah fase awal'), stages },
+      add_attachment: {
+        ...need(process || initialEvidence, 'Lampiran proses hanya setelah fase awal; bukti awal hanya pemilik'), stages,
+        initialEvidence: { allowed: initialEvidence, stage: initialEvidence ? phase!.name : null, visibility: 'USER_VISIBLE' },
+      },
       add_comment: need(canViewTicket(t, actor), 'Bukan pihak tiket ini'),
-      add_internal_note: need(it, notIT),
-      add_attachment: need(it, notIT),
-      assign_ticket: need(canAssign(t, actor), it ? notWorkPhaseMsg(t) : notIT),
-      add_ticket_members: need(canAddMembers(t, actor), it ? notWorkPhaseMsg(t) : notIT),
-      reopen_ticket: need(it && t.status === 'SELESAI', it ? 'Hanya tiket SELESAI' : notIT),
+      add_internal_note: need(it, 'Hanya tim IT'),
+      assign_ticket: need(await canAssign(t, actor, exec), 'Aksi CLAIM/ASSIGN tidak tersedia'),
+      add_ticket_members: need(await canAddMembers(t, actor, exec), 'Aksi CLAIM/ASSIGN tidak tersedia'),
+      run_ticket_action: need(transitions.length > 0, 'Tidak ada aksi tiket yang tersedia'),
     },
-    rules: [
-      'Aktivitas baru selalu menjadi record baru dan tidak mengubah status (Rule 18).',
-      'Perubahan status memakai transition_ticket_status; SELESAI -> PROCESS lewat reopen_ticket.',
-      'Setelah SELESAI, assignment dan member terkunci (Rule 06/07).',
-      'Fase Baru sampai Ditriase (akui, triase, mulai dikerjakan) adalah pekerjaan PM.',
-      'Ambil tiket dan penugasan hanya di fase Dikerjakan. Worker hanya mengambil tiket untuk dirinya sendiri (bila belum ada Pelaksana); PM menugaskan worker lain.',
-    ],
+    rules: ['ASSIGN tidak memindahkan fase.', 'Lanjut fase mengikuti urutan dan aksi required.', 'Assignment dan member terkunci di fase final.'],
   };
 }

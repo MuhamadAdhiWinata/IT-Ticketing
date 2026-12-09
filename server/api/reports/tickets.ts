@@ -1,7 +1,7 @@
 import { inArray, sql } from 'drizzle-orm';
 import { db } from '~/server/database/client';
 import { successResponse } from '~/server/utils/response';
-import { getTicketsWithRelations } from '~/server/utils/tickets';
+import { getTicketsWithRelations, ticketStateCondition } from '~/server/utils/tickets';
 
 export default defineEventHandler(async (event) => {
   const query = getQuery(event);
@@ -15,8 +15,8 @@ export default defineEventHandler(async (event) => {
 
   const results = await getTicketsWithRelations((t: any, { eq: e, or: o, like: l, and: a }: any) => {
     const resolvedConditions: any[] = [];
-    if (query.status) resolvedConditions.push(e(t.status, query.status as string));
-    if (query.category) resolvedConditions.push(e(t.category, query.category as string));
+    if (query.state) resolvedConditions.push(ticketStateCondition(query.state as string));
+    if (query.category_id) resolvedConditions.push(e(t.categoryId, query.category_id as string));
     if (query.priority) resolvedConditions.push(e(t.priority, query.priority as string));
 
     if (query.workerId) {

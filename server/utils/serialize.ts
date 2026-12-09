@@ -1,10 +1,13 @@
 // Serializer: Drizzle result → Frontend snake_case
 // Includes name resolution via JOINs to users table
 // (Identitas user/company/division di-resolve lewat server/utils/org.ts)
-import { deriveStatusLabel, derivePhase, deriveOutcome, priorityToP } from '~/utils/ticketSpec';
+import { priorityToP } from '~/utils/ticketSpec';
 
 export function serializeCategory(c: any) {
-  return { id: c.id, name: c.name };
+  return {
+    id: c.id, name: c.name, code: c.code ?? null, prefix: c.prefix ?? null, item_label: c.itemLabel ?? null,
+    require_location: !!c.requireLocation, allow_guest: !!c.allowGuest, is_active: !!c.isActive, sort_order: c.sortOrder,
+  };
 }
 
 export function serializeProjectKendala(s: any) {
@@ -70,6 +73,7 @@ export function serializeAttachment(a: any) {
 }
 
 export function serializeTicket(t: any) {
+  const phaseLog = [...(t.phaseLog ?? [])].sort((a, b) => a.enteredAt.localeCompare(b.enteredAt));
   let delegation = null;
   if (t.delegationType) {
     delegation = {
@@ -96,11 +100,17 @@ export function serializeTicket(t: any) {
     title: t.title,
     description: t.description,
     category: t.category,
+    category_id: t.categoryId ?? null,
+    phase: t.phase ? {
+      id: t.phase.id, name: t.phase.name,
+      is_initial: !!t.phase.isInitial, is_final: !!t.phase.isFinal, pauses_sla: !!t.phase.pausesSla,
+    } : null,
+    outcome: t.outcome ?? null,
     project_kendala: t.projectKendala ?? '',
     submodule: t.submodule ?? '',
     location: t.location,
     priority: t.priority,
-    status: t.status,
+    phase_log: phaseLog.map(p => ({ phase_id: p.phaseId, phase_name: p.phaseName, entered_at: p.enteredAt, left_at: p.leftAt })),
 
     created_by: t.createdBy,
     created_by_name: t.creator?.name || t.createdByName || '',
@@ -122,6 +132,7 @@ export function serializeTicket(t: any) {
     members: (t.members || []).map(serializeTicketMember),
 
     delegation,
+    delegated: !!t.delegatedAt && (!t.returnedAt || t.returnedAt < t.delegatedAt),
 
     referenced_ticket_id: t.referencedTicketId ?? null,
 
@@ -142,9 +153,11 @@ export function serializeTicket(t: any) {
     channel: t.channel ?? 'FORM',
 
     contact: t.contact ?? null,
+    contact_email: t.contactEmail ?? null,
+    request_kind: t.requestKind ?? null,
+    request_nature: t.requestNature ?? null,
     external_ref: t.externalRef ?? null,
     data_complete: t.dataComplete ?? null,
-    first_completed_at: t.firstCompletedAt ?? null,
     sla: t.sla ?? null,
     ticket_type: t.ticketType ?? null,
     impact: t.impact ?? null,
@@ -156,8 +169,7 @@ export function serializeTicket(t: any) {
     transfer_target: t.transferTarget ?? null,
     duty_confirmed_by: t.dutyConfirmedBy ?? null,
     duty_confirmed_at: t.dutyConfirmedAt ?? null,
-    waiting_started_at: t.waitingStartedAt ?? null,
-    waiting_ended_at: t.waitingEndedAt ?? null,
+    waiting_started_at: phaseLog.find(p => p.pausesSla && !p.leftAt)?.enteredAt ?? null,
     submitted_by: t.submittedBy ?? null,
     review_started_at: t.reviewStartedAt ?? null,
     review_started_by: t.reviewStartedBy ?? null,
@@ -166,9 +178,9 @@ export function serializeTicket(t: any) {
     review_skipped: !!t.reviewSkipped,
     blocked_by: t.blockedBy ?? null,
     closed_at: t.closedAt ?? null,
-    status_label: deriveStatusLabel(t),
-    status_phase: derivePhase(t),
-    status_outcome: deriveOutcome(t),
+    status_label: t.phase?.isFinal ? t.outcome ?? t.phase.name : t.phase?.name ?? '',
+    status_phase: t.phase?.name ?? '',
+    status_outcome: t.outcome ?? null,
 
     attachments: (t.attachments || []).map(serializeAttachment),
     worklogs: (t.worklogs || []).map(serializeWorklog),
@@ -177,11 +189,10 @@ export function serializeTicket(t: any) {
     created_at: t.createdAt,
     ticket_number: t.ticketNumber ?? null,
     issued_at: t.issuedAt ?? null,
-    acknowledged_at: t.acknowledgedAt ?? null,
-    triaged_at: t.triagedAt ?? null,
+    acknowledged_at: phaseLog.find(p => p.isInitial)?.leftAt ?? null,
     accepted_at: t.acceptedAt ?? null,
     process_started_at: t.processStartedAt ?? null,
-    completed_at: t.completedAt ?? null,
+    completed_at: phaseLog.find(p => p.isFinal && !p.leftAt)?.enteredAt ?? null,
   };
 }
 

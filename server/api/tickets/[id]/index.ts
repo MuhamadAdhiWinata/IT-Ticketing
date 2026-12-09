@@ -1,7 +1,7 @@
 import { CLAIM } from '~/utils/permissions';
 import { eq, and, count } from 'drizzle-orm';
 import { db } from '~/server/database/client';
-import { tickets, files, ticketMembers, worklogs, auditLogs, comments, internalNotes } from '~/server/database/schema';
+import { tickets, files, ticketMembers, worklogs, auditLogs, comments, internalNotes, ticketPhaseLog } from '~/server/database/schema';
 import { successResponse } from '~/server/utils/response';
 import { getTicketById } from '~/server/utils/tickets';
 import { requireClaim } from '~/server/utils/authorize';
@@ -24,9 +24,10 @@ export default defineEventHandler(async (event) => {
     return successResponse(ticket);
   }
 
-  if (method === 'PUT') {
+  if (method === 'PUT' || method === 'PATCH') {
     await requireClaim(event, CLAIM.IT);
     const body = await readBody(event);
+    if (body && ('category' in body || 'category_id' in body)) throw createError({ statusCode: 400, statusMessage: 'Divisi Layanan tiket tidak dapat diubah; jangan kirim category atau category_id.' });
 
     const existing = await db.query.tickets.findFirst({
       where: (t, { eq: e }) => e(t.id, id),
@@ -53,7 +54,6 @@ export default defineEventHandler(async (event) => {
     await db.update(tickets).set({
       title: body.title ?? existing.title,
       description: body.description ?? existing.description,
-      category: body.category ?? existing.category,
       projectKendala: body.project_kendala ?? existing.projectKendala,
       submodule: body.submodule ?? existing.submodule,
       location: body.location ?? existing.location,
@@ -82,6 +82,7 @@ export default defineEventHandler(async (event) => {
       await tx.delete(files).where(eq(files.ticketId, id)).execute();
       await tx.delete(comments).where(eq(comments.ticketId, id)).execute();
       await tx.delete(internalNotes).where(eq(internalNotes.ticketId, id)).execute();
+      await tx.delete(ticketPhaseLog).where(eq(ticketPhaseLog.ticketId, id)).execute();
       await tx.delete(tickets).where(eq(tickets.id, id)).execute();
     });
 

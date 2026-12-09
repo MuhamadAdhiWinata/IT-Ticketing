@@ -1,45 +1,35 @@
-import { db } from '~/server/database/client';
 import { requireAuth } from '~/server/utils/authorize';
 import { setHeader } from 'h3';
-import { deriveStatusLabel } from '~/utils/ticketSpec';
+import { getTicketsWithRelations } from '~/server/utils/tickets';
 
 export default defineEventHandler(async (event) => {
-  const user = await requireAuth(event);
-  
-  // IT or Admin only for full export? Or everyone for their own?
-  // PRD §22 says "Export daftar tiket". Let's allow for now if logged in.
+  await requireAuth(event);
 
-  const results = await db.query.tickets.findMany({
-    with: {
-      creator: true,
-      requester: true,
-      assignee: true,
-    },
-    orderBy: (t, { desc }) => [desc(t.createdAt)],
-  });
+  // Tanpa relasi `with` Drizzle: query LATERAL-nya ditolak MariaDB 10.x.
+  const list = (await getTicketsWithRelations()).sort((a, b) => b.created_at.localeCompare(a.created_at));
 
   const headers = [
-    'ID', 'Nomor Tiket', 'Judul', 'Status', 'Prioritas', 'Kategori', 
-    'Pemohon', 'Departemen', 'Ditugaskan Ke', 'Dibuat Pada', 'Selesai Pada'
+    'ID', 'Nomor Tiket', 'Judul', 'Status', 'Prioritas', 'Kategori',
+    'Pemohon', 'Departemen', 'Ditugaskan Ke', 'Dibuat Pada', 'Selesai Pada',
   ];
 
-  const rows = results.map(t => [
+  const rows = list.map(t => [
     t.id,
-    t.ticketNumber || '',
+    t.ticket_number || '',
     (t.title || '').replace(/"/g, '""'),
-    deriveStatusLabel(t),
+    t.status_label,
     t.priority,
     t.category,
-    t.requester?.name || '',
+    t.requestedByName || '',
     t.requestedByDept,
-    t.assignee?.name || '',
-    t.createdAt,
-    t.completedAt || ''
+    t.assignedToName || '',
+    t.created_at,
+    t.completed_at || '',
   ]);
 
   const csvContent = [
     headers.join(','),
-    ...rows.map(r => r.map(v => `"${v}"`).join(','))
+    ...rows.map(r => r.map(v => `"${v}"`).join(',')),
   ].join('\n');
 
   setHeader(event, 'Content-Type', 'text/csv');

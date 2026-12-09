@@ -7,7 +7,6 @@ import {
   fail, inTx, lockTicket, newId, nowTs, parse, requireIT, ticketSummary, withFileCleanup, hm,
 } from './common';
 import { uploadFiles, linkFilesToWorklog } from './files';
-import { PHASES, derivePhase, type Phase } from '~/utils/ticketSpec';
 import { activityStagesFor, defaultActivityStage } from './permissions';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -38,10 +37,11 @@ export async function addActivity(
 
   return withFileCleanup(track => inTx(exec, async (tx) => {
     const ticket = await lockTicket(tx, v.ticketId);
-    const allowed = activityStagesFor(ticket);
-    const stageKey = v.stageKey ?? defaultActivityStage(ticket);
-    if (!allowed.includes(stageKey as Phase)) {
-      fail(409, `stageKey ${stageKey} tidak tersedia pada fase ${derivePhase(ticket)}`, { allowed_stages: allowed });
+    const current = await defaultActivityStage(ticket);
+    const allowed = await activityStagesFor(ticket, tx);
+    const stageKey = v.stageKey ?? current;
+    if (!allowed.includes(stageKey)) {
+      fail(409, `stageKey ${stageKey} tidak tersedia pada fase ${current}`, { allowed_stages: allowed });
     }
 
     const ts = nowTs();
@@ -60,8 +60,7 @@ export async function addActivity(
     };
     await tx.insert(worklogs).values(row);
     
-    // Upload files and link to worklog
-    let fileRecords = [];
+    let fileRecords: Awaited<ReturnType<typeof uploadFiles>> = [];
     if (files.length > 0) {
       fileRecords = await uploadFiles(actor, v.ticketId, files, 'USER_VISIBLE', track, tx);
       await linkFilesToWorklog(row.id, fileRecords.map(f => f.id), tx);
@@ -82,7 +81,7 @@ const TimeSchema = z.object({
   finish_at: z.string().regex(TIME, 'finish_at harus HH:MM'),
   duration_minutes: z.number().int().min(0).max(24 * 60).optional(),
   description: z.string().trim().min(1, 'Deskripsi wajib diisi').max(20000, 'Deskripsi terlalu panjang'),
-  stageKey: z.enum(PHASES).default('Dikerjakan'),
+  stageKey: z.string().min(1).optional(),
 });
 
 // Log harian (DailyWorkView). `workerId` hanya diisi jalur web; tool MCP tidak pernah meneruskannya.
@@ -101,9 +100,11 @@ export async function logWorkTime(
 
   return inTx(exec, async (tx) => {
     const ticket = await lockTicket(tx, v.ticketId);
-    const allowed = activityStagesFor(ticket);
-    if (!allowed.includes(v.stageKey)) {
-      fail(409, `Tahap ${v.stageKey} belum tercapai (fase tiket: ${derivePhase(ticket)}); catat pada fase saat ini atau sebelumnya`, { allowed_stages: allowed });
+    const current = await defaultActivityStage(ticket);
+    const stageKey = v.stageKey ?? current;
+    const allowed = await activityStagesFor(ticket, tx);
+    if (!allowed.includes(stageKey)) {
+      fail(409, `Tahap ${stageKey} belum tercapai (fase tiket: ${current}); catat pada fase saat ini atau sebelumnya`, { allowed_stages: allowed });
     }
 
     let workerId = actor.id;
@@ -126,7 +127,7 @@ export async function logWorkTime(
     const row = {
       id: newId('WL'),
       ticketId: v.ticketId,
-      stageKey: v.stageKey,
+      stageKey,
       workerId,
       date,
       startAt: v.start_at,

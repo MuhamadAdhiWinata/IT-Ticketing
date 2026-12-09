@@ -1,12 +1,14 @@
 import { itRoles } from '~/utils/roles';
 import { and, desc, eq, inArray, like, or } from 'drizzle-orm';
 import { db } from '~/server/database/client';
-import { tickets, ticketMembers, worklogs, users, vendors, files, auditLogs, categories, projectKendala, submodules } from '~/server/database/schema';
+import { tickets, ticketMembers, worklogs, users, vendors, files, auditLogs, categories, categoryPhases, projectKendala, submodules } from '~/server/database/schema';
 import { getTriageMaster } from '~/server/services/triage-master';
 import { PERMISSIONS, roleHas } from '~/utils/permissions';
-import { AFFECTED_SCOPES, CHANNELS, TICKET_TYPES, UNITS, WORK_STATUSES } from '~/utils/ticketSpec';
-import { getTicketById } from '~/server/utils/tickets';
-import { serializeAttachment, serializeAuditLog, serializeComment, serializeInternalNote, serializeWorklog } from '~/server/utils/serialize';
+import { getFormProfile } from '~/utils/formProfile';
+import { getOptions } from '~/server/services/option-master';
+import { serializeCategory } from '~/server/utils/serialize';
+import { getTicketById, stateCondition } from '~/server/utils/tickets';
+import { serializeAttachment, serializeAuditLog, serializeComment, serializeInternalNote, serializeTicket, serializeWorklog } from '~/server/utils/serialize';
 import { type Actor, fail, getTicketRow, isIT, requireIT } from './common';
 import { canViewTicket } from './permissions';
 
@@ -17,15 +19,19 @@ const idMs = (id: string) => Number(id.split('-')[1]) || 0;
 const chrono = <T extends { id: string }>(a: T, b: T, key: (x: T) => string) =>
   key(a).localeCompare(key(b)) || idMs(a.id) - idMs(b.id) || a.id.localeCompare(b.id);
 
-function brief(t: typeof tickets.$inferSelect) {
+function brief(t: typeof tickets.$inferSelect, phase: typeof categoryPhases.$inferSelect | null, category: string | null) {
+  const serialized = serializeTicket({ ...t, phase });
   return {
     id: t.id,
     ticket_number: t.ticketNumber,
     external_ref: t.externalRef,
     title: t.title,
-    status: t.status,
+    status_label: serialized.status_label,
     priority: t.priority,
-    category: t.category,
+    category: category ?? '',
+    category_id: serialized.category_id,
+    phase: serialized.phase,
+    outcome: serialized.outcome,
     assigned_to: t.assignedTo,
     requested_by: t.requestedBy,
     created_at: t.createdAt,
@@ -38,7 +44,7 @@ async function visibleTicket(actor: Actor, ticketId: string) {
   return t;
 }
 
-export async function listMyTickets(actor: Actor, input: { status?: string; limit?: number }) {
+export async function listMyTickets(actor: Actor, input: { state?: string; limit?: number }) {
   const limit = cap(input.limit, 25, 100);
   const conds = [];
   if (isIT(actor)) {
@@ -47,13 +53,15 @@ export async function listMyTickets(actor: Actor, input: { status?: string; limi
   } else {
     conds.push(or(eq(tickets.requestedBy, actor.id), eq(tickets.createdBy, actor.id))!);
   }
-  if (input.status) conds.push(eq(tickets.status, input.status));
-  const rows = await db.select().from(tickets).where(and(...conds)).orderBy(desc(tickets.createdAt)).limit(limit);
-  return { tickets: rows.map(brief) };
+  if (input.state) conds.push(stateCondition(input.state)!);
+  const rows = await db.select({ ticket: tickets, phase: categoryPhases, category: categories.name }).from(tickets)
+    .leftJoin(categories, eq(categories.id, tickets.categoryId))
+    .leftJoin(categoryPhases, eq(categoryPhases.id, tickets.phaseId)).where(and(...conds)).orderBy(desc(tickets.createdAt)).limit(limit);
+  return { tickets: rows.map(r => brief(r.ticket, r.phase, r.category)) };
 }
 
 export async function searchTickets(actor: Actor, input: {
-  q?: string; status?: string; limit?: number; category?: string; project_kendala?: string; submodule?: string; external_ref?: string;
+  q?: string; state?: string; limit?: number; category_id?: string; project_kendala?: string; submodule?: string; external_ref?: string;
 }) {
   const limit = cap(input.limit, 10, 50);
   const conds = [];
@@ -64,24 +72,30 @@ export async function searchTickets(actor: Actor, input: {
     // Deskripsi dan bukti ikut dicari supaya kode referensi di dalam isi tiket (mis. kode form) bisa ditemukan.
     conds.push(or(like(tickets.id, p), like(tickets.title, p), like(tickets.ticketNumber, p), like(tickets.description, p), like(tickets.evidenceSteps, p), like(tickets.externalRef, p), inArray(tickets.requestedBy, byRequester))!);
   }
-  if (input.status) conds.push(eq(tickets.status, input.status));
-  if (input.category) conds.push(eq(tickets.category, input.category));
+  if (input.state) conds.push(stateCondition(input.state)!);
+  if (input.category_id) conds.push(eq(tickets.categoryId, input.category_id));
   if (input.project_kendala) conds.push(eq(tickets.projectKendala, input.project_kendala));
   if (input.submodule) conds.push(eq(tickets.submodule, input.submodule));
   if (input.external_ref) conds.push(eq(tickets.externalRef, input.external_ref.trim()));
   if (!isIT(actor)) conds.push(or(eq(tickets.requestedBy, actor.id), eq(tickets.createdBy, actor.id))!);
-  const rows = await db.select().from(tickets).where(conds.length ? and(...conds) : undefined).orderBy(desc(tickets.createdAt)).limit(limit);
-  return { tickets: rows.map(brief) };
+  const rows = await db.select({ ticket: tickets, phase: categoryPhases, category: categories.name }).from(tickets)
+    .leftJoin(categories, eq(categories.id, tickets.categoryId))
+    .leftJoin(categoryPhases, eq(categoryPhases.id, tickets.phaseId)).where(conds.length ? and(...conds) : undefined).orderBy(desc(tickets.createdAt)).limit(limit);
+  return { tickets: rows.map(r => brief(r.ticket, r.phase, r.category)) };
 }
 
 // Sumber data sama dengan UI (getTicketById); lampiran INTERNAL_ONLY disembunyikan dari non-IT.
 export async function getTicketDetail(actor: Actor, ticketId: string) {
-  await visibleTicket(actor, ticketId);
+  const row = await visibleTicket(actor, ticketId);
   const t = await getTicketById(ticketId);
   if (!t) fail(404, 'Ticket not found');
   const it = isIT(actor);
+  const [phase] = row.phaseId ? await db.select().from(categoryPhases).where(eq(categoryPhases.id, row.phaseId)) : [];
+  const serialized = serializeTicket({ ...row, phase });
   return {
     ...t,
+    category_id: serialized.category_id, phase: serialized.phase, outcome: serialized.outcome,
+    status_phase: serialized.status_phase, status_label: serialized.status_label, status_outcome: serialized.status_outcome,
     attachments: t.attachments.filter((a: { visibility: string }) => it || a.visibility === 'USER_VISIBLE'),
     worklogs: [...t.worklogs].sort((a, b) => chrono(a, b, x => x.created_at)),
     audit_logs: [...t.audit_logs].sort((a, b) => chrono(a, b, x => x.performed_at)),
@@ -147,36 +161,50 @@ export async function whoami(actor: Actor) {
   };
 }
 
-// Nilai valid untuk create_ticket: master aplikasi/modul dari DB, enum dari spesifikasi tiket.
 export async function getFormSchema() {
-  const [cats, apps, mods, triage] = await Promise.all([
-    db.select().from(categories).orderBy(categories.name),
+  const [cats, apps, mods, triage, generalOptions] = await Promise.all([
+    db.select().from(categories).where(eq(categories.isActive, 1)).orderBy(categories.sortOrder, categories.name),
     db.select().from(projectKendala).orderBy(projectKendala.name),
     db.select().from(submodules).orderBy(submodules.name),
     getTriageMaster(),
+    getOptions(),
   ]);
+  const activeOptions = (options: typeof generalOptions) => Object.fromEntries(Object.entries(options).map(([group, items]) => [group, items.filter(o => o.is_active)]));
+  const general = activeOptions(generalOptions);
   return {
-    required: ['title', 'contact', 'description', 'expected_behavior', 'category', 'project_kendala', 'since_at', 'affected_scope', 'work_status'],
+    required: ['title', 'contact', 'description', 'category_id'],
     conditional: [
-      'location wajib bila category = Support IT',
-      'workaround wajib bila work_status = TERGANGGU',
-      'evidence_steps wajib (teks atau gambar) kecuali ada lampiran',
-      'unit wajib bila akun pembuat belum punya unit',
-      'priority CRITICAL butuh attachmentCount >= 1',
+      'Field wajib per layanan ada di categories[].required; gunakan categories[].options, bukan opsi umum bila memilih layanan',
+      'workaround wajib bila profil insiden dan work_status = TERGANGGU',
+      'evidence_steps wajib (teks atau gambar) untuk profil insiden kecuali ada lampiran',
+      'unit akun pemohon atau input harus aktif di master layanan',
+      'Pengadaan butuh attachmentCount >= 1; priority CRITICAL juga bila shouldIssue tidak false',
     ],
     text_format: 'description, expected_behavior, evidence_steps, workaround: teks biasa atau HTML (<p>, <ul>, <li>, <strong>); markdown tidak dirender',
-    categories: cats.map(c => ({
-      name: c.name,
-      applications: apps.filter(a => a.categoryId === c.id).map(a => ({
-        name: a.name, modules: mods.filter(m => m.projectKendalaId === a.id).map(m => m.name),
-      })),
+    contact_format: 'contact wajib 8-20 digit; karakter yang diizinkan angka, +, spasi, -. contact_email opsional dengan format email valid',
+    categories: await Promise.all(cats.map(async c => {
+      const profile = getFormProfile(c.code);
+      const applications = apps.filter(a => a.categoryId === c.id).map(a => ({
+        id: a.id, name: a.name, modules: mods.filter(m => m.projectKendalaId === a.id).map(m => m.name),
+      }));
+      return {
+        ...serializeCategory(c), profile, options: activeOptions(await getOptions(c.id)), applications,
+        required: [
+          'title', 'contact', 'description', 'category_id',
+          ...(!profile.isProcurement || applications.length ? ['project_kendala'] : []),
+          ...(c.requireLocation ? ['location'] : []),
+          ...(profile.requiresExpectedBehavior ? ['expected_behavior'] : []),
+          ...(profile.requiresIncidentFields ? ['since_at', 'affected_scope', 'work_status'] : []),
+          ...(profile.isProcurement ? ['request_kind', 'request_nature', 'attachmentCount'] : []),
+        ],
+      };
     })),
-    units: UNITS,
+    units: (general.UNIT ?? []).map(o => o.value),
     priorities: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'],
-    affected_scopes: AFFECTED_SCOPES,
-    work_statuses: WORK_STATUSES,
-    channels: { options: CHANNELS, note: 'hanya diterapkan untuk peran intake (PM/Duty); lainnya selalu FORM' },
-    ticket_types: TICKET_TYPES,
+    affected_scopes: general.AFFECTED_SCOPE ?? [],
+    work_statuses: general.WORK_STATUS ?? [],
+    channels: { options: general.CHANNEL ?? [], note: 'hanya diterapkan untuk peran intake (PM/Duty); lainnya selalu FORM, yang harus aktif di master layanan' },
+    ticket_types: general.TICKET_TYPE ?? [],
     impacts: triage.impacts.filter(i => i.is_active).map(({ id, label }) => ({ id, label })),
     urgencies: triage.urgencies.filter(i => i.is_active).map(({ id, label }) => ({ id, label })),
     since_at_format: 'YYYY-MM-DD HH:MM (atau dengan T)',

@@ -11,6 +11,22 @@ import {
 
 describe('Serializers', () => {
   describe('serializeTicket', () => {
+    it('waktu turunan memakai log; kontrak lama tidak dikirim', () => {
+      const visit = (phaseName: string, enteredAt: string, leftAt: string | null, flags = {}) => ({ phaseId: phaseName, phaseName, enteredAt, leftAt, isInitial: false, isFinal: false, pausesSla: false, ...flags });
+      const result = serializeTicket({ delegatedAt: '2026-12-01 09:00:00', returnedAt: '2026-12-01 08:00:00', phaseLog: [
+        visit('Selesai', '2026-12-01 11:00:00', '2026-12-01 12:00:00', { isFinal: true }),
+        visit('Baru', '2026-12-01 08:00:00', '2026-12-01 09:00:00', { isInitial: true }),
+        visit('Menunggu', '2026-12-01 12:00:00', null, { pausesSla: true }),
+      ] });
+      expect(result).toMatchObject({ acknowledged_at: '2026-12-01 09:00:00', waiting_started_at: '2026-12-01 12:00:00', completed_at: null, delegated: true });
+      expect(result.phase_log.map(p => p.phase_name)).toEqual(['Baru', 'Selesai', 'Menunggu']);
+      for (const key of ['status', 'triaged_at', 'waiting_ended_at', 'first_completed_at']) expect(result).not.toHaveProperty(key);
+      expect(serializeTicket({ delegatedAt: '2026-12-01 09:00:00', returnedAt: '2026-12-01 09:00:00' }).delegated).toBe(false);
+    });
+    it('memakai fase DB dan outcome', () => {
+      const result = serializeTicket({ categoryId: 'CAT-X', outcome: 'Ditutup', phase: { id: 'PH-X', name: 'Arsip', isInitial: 0, isFinal: 1, pausesSla: 0 } });
+      expect(result).toMatchObject({ category_id: 'CAT-X', phase: { id: 'PH-X', name: 'Arsip', is_initial: false, is_final: true, pauses_sla: false }, outcome: 'Ditutup', status_phase: 'Arsip', status_label: 'Ditutup' });
+    });
     it('maps camelCase DB fields to snake_case frontend fields', () => {
       const dbTicket = {
         id: 'TCK-001',
@@ -21,7 +37,6 @@ describe('Serializers', () => {
         submodule: 'Modul Printer',
         location: 'L1',
         priority: 'MEDIUM',
-        status: 'PROCESS',
         createdBy: 'USR-001',
         createdByName: 'Rina',
         createdByDept: 'Finance',
@@ -53,7 +68,6 @@ describe('Serializers', () => {
         ticketNumber: 'TIKSP-123456',
         issuedAt: null,
         processStartedAt: null,
-        completedAt: null,
         resolutionSummary: null,
         confirmedByUser: 0,
       };
@@ -81,7 +95,6 @@ describe('Serializers', () => {
         submodule: 'Modul Printer',
         location: 'L1',
         priority: 'MEDIUM',
-        status: 'DELEGASI',
         createdBy: 'USR-001',
         createdByName: 'Rina',
         createdByDept: 'Finance',
@@ -111,7 +124,6 @@ describe('Serializers', () => {
         ticketNumber: 'TIKSP-123456',
         issuedAt: null,
         processStartedAt: null,
-        completedAt: null,
       };
 
       const result = serializeTicket(dbTicket);
@@ -138,7 +150,6 @@ describe('Serializers', () => {
         projectKendala: 'Printer',
         location: 'L1',
         priority: 'MEDIUM',
-        status: 'DRAFT',
         createdBy: 'USR-001',
         createdByDept: 'Finance',
         creator: { name: 'Rina', companyName: 'PT IONS', divisionName: 'Finance' },
@@ -169,7 +180,6 @@ describe('Serializers', () => {
         projectKendala: 'Printer',
         location: 'L1',
         priority: 'MEDIUM',
-        status: 'DRAFT',
         createdBy: 'USR-001',
         createdByDept: 'Finance',
         creator: { name: 'Rina' },

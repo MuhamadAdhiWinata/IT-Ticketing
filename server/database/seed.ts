@@ -6,9 +6,13 @@ import bcrypt from 'bcryptjs';
 import { eq, sql } from 'drizzle-orm';
 import { db } from './client';
 import {
-  users, categories, projectKendala,
-  tickets, ticketMembers, worklogs, auditLogs, files,
+  users, projectKendala,
+  tickets, ticketMembers, worklogs, auditLogs, files, ticketPhaseLog,
 } from './schema';
+import { seedSlaMaster } from '../services/sla-master';
+import { seedOptionMaster } from '../services/option-master';
+import { seedLayanan, seedPhaseHistory } from '../services/layanan-seed';
+import { LAYANAN_PRESETS } from '../../utils/phaseSpec';
 
 function ts(date: string, time = '09:00:00'): string {
   return `${date} ${time}`;
@@ -23,7 +27,8 @@ async function cleanup() {
   await db.execute(sql.raw('SET FOREIGN_KEY_CHECKS = 0'));
   const tables = [
     'files', 'audit_logs', 'worklogs',
-    'ticket_members', 'tickets',
+    'ticket_members', 'ticket_phase_log', 'tickets',
+    'user_layanan', 'phase_actions', 'category_phases', 'sla_targets', 'option_master',
     'user_preferences', 'submodules', 'project_kendala', 'categories', 'users',
     'divisions', 'companies',
   ];
@@ -52,13 +57,13 @@ async function seedUsers(hash: string) {
   console.log(`[SEED] ${data.length} users berhasil.`);
 }
 
-async function seedCategories() {
+async function seedLayananDanSla() {
   console.log('[SEED] Seeding categories...');
-  await db.insert(categories).values([
-    { id: 'CAT-01', name: 'Support IT' },
-    { id: 'CAT-02', name: 'IT Programmer' },
-  ]);
-  console.log('[SEED] 2 categories berhasil.');
+  // Divisi Layanan + fase + aksi, lalu target SLA per divisi.
+  await seedLayanan();
+  await seedSlaMaster();
+  await seedOptionMaster();
+  console.log('[SEED] 3 categories (Divisi Layanan) berhasil.');
 }
 
 async function seedProjectKendala() {
@@ -104,116 +109,130 @@ async function seedTickets() {
       id: 'TCK-202609-001', title: 'Printer Lantai 2 Kehabisan Tinta & Paper Jam',
       description: 'Printer EPSON L3150 tidak dapat mencetak invoice akhir bulan.',
       category: 'Support IT', projectKendala: 'Printer & Mesin Fotokopi',
-      location: 'Gedung A, Lantai 2 - Ruang Finance', priority: 'HIGH', status: 'PROCESS',
+      location: 'Gedung A, Lantai 2 - Ruang Finance', priority: 'HIGH',
       createdBy: 'USR-001', createdByDept: 'Finance & Accounting',
       requestedBy: 'USR-001', requestedByDept: 'Finance & Accounting',
       assignedTo: 'IT-001',
       createdAt: ts('2026-09-01'), ticketNumber: 'TIKSP-100001', issuedAt: ts('2026-09-01', '09:05:00'),
-      processStartedAt: ts('2026-09-01', '09:15:00'), completedAt: null,
+      processStartedAt: ts('2026-09-01', '09:15:00'),
+      visits: [['Baru', ts('2026-09-01')], ['Dikerjakan', ts('2026-09-01', '09:15:00')]],
     },
     {
       id: 'TCK-202609-002', title: 'Gagal Login Akun ERP SAP Keuangan',
       description: 'User account locked due to 3 incorrect password attempts.',
       category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop',
-      location: 'Gedung A, Lantai 3 - Akuntansi', priority: 'CRITICAL', status: 'SELESAI',
+      location: 'Gedung A, Lantai 3 - Akuntansi', priority: 'CRITICAL', outcome: 'Selesai',
       createdBy: 'USR-001', createdByDept: 'Finance & Accounting',
       requestedBy: 'USR-001', requestedByDept: 'Finance & Accounting',
       assignedTo: 'IT-002',
-      createdAt: ts('2026-09-02'), ticketNumber: 'TIKPG-200001', issuedAt: ts('2026-09-02', '14:02:00'),
-      processStartedAt: ts('2026-09-02', '14:10:00'), completedAt: ts('2026-09-02', '14:45:00'),
+      createdAt: ts('2026-09-02'), ticketNumber: '200001', issuedAt: ts('2026-09-02', '14:02:00'),
+      processStartedAt: ts('2026-09-02', '14:10:00'),
+      visits: [['Baru', ts('2026-09-02')], ['Dikerjakan', ts('2026-09-02', '14:10:00')], ['Selesai', ts('2026-09-02', '14:45:00')]],
     },
     {
       id: 'TCK-202609-003', title: 'Koneksi Wifi Boardroom Drop',
       description: 'AP Aruba sering disconnect saat video conference.',
       category: 'Support IT', projectKendala: 'Koneksi Wifi & Jaringan Kantor',
-      location: 'Gedung Utama, Lantai 5 - Boardroom', priority: 'HIGH', status: 'DELEGASI',
+      location: 'Gedung Utama, Lantai 5 - Boardroom', priority: 'HIGH',
       createdBy: 'USR-002', createdByDept: 'Human Resources',
       requestedBy: 'USR-002', requestedByDept: 'Human Resources',
       assignedTo: 'IT-003', delegationType: 'DELEGASI_VENDOR',
       vendorId: 'VND-02', vendorName: 'PT Telkom Akses Prima',
       referenceNo: 'TLK-WO-2026-8821',
       createdAt: ts('2026-09-03'), ticketNumber: 'TIKSP-100002', issuedAt: ts('2026-09-03', '08:35:00'),
-      processStartedAt: ts('2026-09-03', '09:00:00'), completedAt: null,
+      processStartedAt: ts('2026-09-03', '09:00:00'), delegatedAt: ts('2026-09-03', '09:00:00'),
+      visits: [['Baru', ts('2026-09-03')], ['Dikerjakan', ts('2026-09-03', '09:00:00')]],
     },
     {
       id: 'TCK-202609-004', title: 'Request Lisensi Figma Professional',
       description: 'Permintaan lisensi Figma untuk 2 staff UI/UX baru.',
       category: 'IT Programmer', projectKendala: 'Development Aplikasi / Sistem Baru',
-      location: 'Gedung B, Lantai 4 - Tim Desain', priority: 'LOW', status: 'DRAFT',
+      location: 'Gedung B, Lantai 4 - Tim Desain', priority: 'LOW',
       createdBy: 'USR-003', createdByDept: 'Marketing & Sales',
       requestedBy: 'USR-003', requestedByDept: 'Marketing & Sales',
       assignedTo: null,
-      createdAt: ts('2026-09-04'), ticketNumber: 'TIKPG-200002', issuedAt: null,
-      processStartedAt: null, completedAt: null,
+      createdAt: ts('2026-09-04'), ticketNumber: '200002', issuedAt: null,
+      processStartedAt: null, visits: [['Baru', ts('2026-09-04')]],
     },
     {
       id: 'TCK-202609-005', title: 'Server Database Payroll High CPU',
       description: 'Alert Zabbix: DB-PAYROLL utilisasi memory 96%.',
       category: 'IT Programmer', projectKendala: 'Pengelolaan Database dan Backup Sistem ERP',
-      location: 'Data Center Lt 1 - Server Room A', priority: 'CRITICAL', status: 'PROCESS',
+      location: 'Data Center Lt 1 - Server Room A', priority: 'CRITICAL',
       createdBy: 'ADMIN-001', createdByDept: 'Enterprise IT Governance',
       requestedBy: 'ADMIN-001', requestedByDept: 'Enterprise IT Governance',
       assignedTo: 'IT-004',
-      createdAt: ts('2026-09-05'), ticketNumber: 'TIKPG-200003', issuedAt: ts('2026-09-05', '07:46:00'),
-      processStartedAt: ts('2026-09-05', '08:00:00'), completedAt: null,
+      createdAt: ts('2026-09-05'), ticketNumber: '200003', issuedAt: ts('2026-09-05', '07:46:00'),
+      processStartedAt: ts('2026-09-05', '08:00:00'),
+      visits: [['Baru', ts('2026-09-05')], ['Dikerjakan', ts('2026-09-05', '08:00:00')]],
     },
     {
       id: 'TCK-202609-006', title: 'Monitor PC Kasir Bergaris',
       description: 'Monitor Dell 24 inch bergaris hijau vertikal.',
       category: 'Support IT', projectKendala: 'Hardware Laptop, PC & Monitor',
-      location: 'Cabang Thamrin - Front Desk', priority: 'MEDIUM', status: 'SELESAI',
+      location: 'Cabang Thamrin - Front Desk', priority: 'MEDIUM', outcome: 'Selesai',
       createdBy: 'USR-004', createdByDept: 'Operasional',
       requestedBy: 'USR-004', requestedByDept: 'Operasional',
       assignedTo: 'IT-001',
       createdAt: ts('2026-09-06'), ticketNumber: 'TIKSP-100003', issuedAt: ts('2026-09-06', '10:05:00'),
-      processStartedAt: ts('2026-09-06', '10:30:00'), completedAt: ts('2026-09-06', '11:45:00'),
+      processStartedAt: ts('2026-09-06', '10:30:00'),
+      visits: [['Baru', ts('2026-09-06')], ['Dikerjakan', ts('2026-09-06', '10:30:00')], ['Selesai', ts('2026-09-06', '11:45:00')]],
     },
     {
       id: 'TCK-202609-007', title: 'Email Kantor Tidak Bisa Kirim Eksternal',
       description: 'Seluruh divisi Marketing tidak bisa kirim email ke domain eksternal.',
       category: 'Support IT', projectKendala: 'Email Perusahaan & Office 365',
-      location: 'Gedung A, Lantai 4 - Marketing', priority: 'HIGH', status: 'PROCESS',
+      location: 'Gedung A, Lantai 4 - Marketing', priority: 'HIGH',
       createdBy: 'USR-003', createdByDept: 'Marketing & Sales',
       requestedBy: 'USR-003', requestedByDept: 'Marketing & Sales',
       assignedTo: 'IT-002',
       createdAt: ts('2026-09-07'), ticketNumber: 'TIKSP-100004', issuedAt: ts('2026-09-07', '08:10:00'),
-      processStartedAt: ts('2026-09-07', '08:30:00'), completedAt: null,
+      processStartedAt: ts('2026-09-07', '08:30:00'),
+      visits: [['Baru', ts('2026-09-07')], ['Dikerjakan', ts('2026-09-07', '08:30:00')]],
     },
     {
       id: 'TCK-202609-008', title: 'Instalasi ERP Desktop untuk 10 User',
       description: 'Instalasi ERP Desktop client untuk 10 staf baru.',
       category: 'IT Programmer', projectKendala: 'Release ERP Desktop Production',
-      location: 'Gedung B, Lantai 2 - Purchasing', priority: 'MEDIUM', status: 'PROCESS',
+      location: 'Gedung B, Lantai 2 - Purchasing', priority: 'MEDIUM',
       createdBy: 'ADMIN-001', createdByDept: 'Enterprise IT Governance',
       requestedBy: 'ADMIN-001', requestedByDept: 'Enterprise IT Governance',
       assignedTo: 'IT-002',
-      createdAt: ts('2026-09-08'), ticketNumber: 'TIKPG-200004', issuedAt: ts('2026-09-08', '09:00:00'),
-      processStartedAt: ts('2026-09-08', '09:30:00'), completedAt: null,
+      createdAt: ts('2026-09-08'), ticketNumber: '200004', issuedAt: ts('2026-09-08', '09:00:00'),
+      processStartedAt: ts('2026-09-08', '09:30:00'),
+      visits: [['Baru', ts('2026-09-08')], ['Dikerjakan', ts('2026-09-08', '09:30:00')]],
     },
     {
       id: 'TCK-202609-009', title: 'Lampu Ceiling AC Mati Ruang Rapat',
       description: 'Lampu LED di plafon ruang rapat mati total.',
       category: 'Support IT', projectKendala: 'CCTV & Keamanan Akses Fisik IT',
-      location: 'Gedung Utama, Lantai 3 - Ruang Rapat', priority: 'MEDIUM', status: 'SELESAI',
+      location: 'Gedung Utama, Lantai 3 - Ruang Rapat', priority: 'MEDIUM', outcome: 'Selesai',
       createdBy: 'USR-002', createdByDept: 'Human Resources',
       requestedBy: 'USR-002', requestedByDept: 'Human Resources',
       assignedTo: 'IT-005',
       createdAt: ts('2026-09-09'), ticketNumber: 'TIKSP-100005', issuedAt: ts('2026-09-09', '11:00:00'),
-      processStartedAt: ts('2026-09-09', '11:20:00'), completedAt: ts('2026-09-09', '13:00:00'),
+      processStartedAt: ts('2026-09-09', '11:20:00'),
+      visits: [['Baru', ts('2026-09-09')], ['Dikerjakan', ts('2026-09-09', '11:20:00')], ['Selesai', ts('2026-09-09', '13:00:00')]],
     },
     {
       id: 'TCK-202609-010', title: 'Bug Modul Payroll ERP Web',
       description: 'Perhitungan lembur tidak sesuai formula.',
       category: 'IT Programmer', projectKendala: 'Penanganan Bug ERP Web',
-      location: 'Data Center Lt 1', priority: 'CRITICAL', status: 'PROCESS',
+      location: 'Data Center Lt 1', priority: 'CRITICAL',
       createdBy: 'USR-004', createdByDept: 'Operasional',
       requestedBy: 'USR-004', requestedByDept: 'Operasional',
       assignedTo: 'IT-005',
-      createdAt: ts('2026-09-10'), ticketNumber: 'TIKPG-200005', issuedAt: ts('2026-09-10', '10:00:00'),
-      processStartedAt: ts('2026-09-10', '10:15:00'), completedAt: null,
+      createdAt: ts('2026-09-10'), ticketNumber: '200005', issuedAt: ts('2026-09-10', '10:00:00'),
+      processStartedAt: ts('2026-09-10', '10:15:00'),
+      visits: [['Baru', ts('2026-09-10')], ['Dikerjakan', ts('2026-09-10', '10:15:00')]],
     },
   ];
-  for (const t of ticketsData) await db.insert(tickets).values(t);
+  for (const { visits, category, ...t } of ticketsData) {
+    const { categoryId, phaseId, logs } = seedPhaseHistory(t.id, category, visits as [string, string][]);
+    const preset = LAYANAN_PRESETS.find(p => p.name === category)!;
+    await db.insert(tickets).values({ ...t, ticketNumber: `${preset.prefix}-${t.ticketNumber.split('-').at(-1)}`, categoryId, phaseId });
+    await db.insert(ticketPhaseLog).values(logs);
+  }
   console.log(`[SEED] ${ticketsData.length} tickets berhasil.`);
   return ticketsData;
 }
@@ -267,7 +286,7 @@ export async function seed() {
 
   await seedUsers(hash);
   console.log('[SEED] users done');
-  await seedCategories();
+  await seedLayananDanSla();
   console.log('[SEED] categories done');
   await seedProjectKendala();
   console.log('[SEED] project/kendala done');

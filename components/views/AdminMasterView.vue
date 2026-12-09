@@ -96,7 +96,7 @@
                 <FolderTree class="w-4 h-4 text-primary" />
                 <span>Tabel Master Kategori Induk</span>
               </h3>
-              <p class="text-[11px] text-muted-foreground">Tabel entitas utama kategori layanan (misal: Support IT & IT Programmer)</p>
+              <p class="text-[11px] text-muted-foreground">Master divisi layanan yang tersedia pada form tiket.</p>
             </div>
             <button
               @click="openAddCategoryModal"
@@ -145,9 +145,9 @@
               </div>
 
               <div class="text-xs text-muted-foreground flex items-center justify-between pt-1 border-t border-border/60">
-                <span>Total {{ getProjectKendalaLabel(cat.name) }} Terhubung:</span>
+                <span>Total {{ cat.item_label || 'Aplikasi/Kendala' }} Terhubung:</span>
                 <span class="font-mono font-bold text-foreground px-2 py-0.5 bg-surface rounded border border-border">
-                  {{ getProjectKendalaCount(cat.id) }} {{ getProjectKendalaLabel(cat.name) }}
+                  {{ getProjectKendalaCount(cat.id) }} {{ cat.item_label || 'Aplikasi/Kendala' }}
                 </span>
               </div>
             </div>
@@ -602,7 +602,7 @@
             </div>
             <div>
               <label class="block font-bold text-foreground mb-1">Nama Kategori</label>
-              <input v-model="catForm.name" required placeholder="Cth: Support IT / IT Programmer" class="w-full px-3 py-2 rounded-xl border border-border bg-surface text-xs" />
+              <input v-model="catForm.name" required class="w-full px-3 py-2 rounded-xl border border-border bg-surface text-xs" />
             </div>
             <div class="pt-2 flex justify-end gap-2">
               <button type="button" @click="isCategoryModalOpen = false" class="px-3 py-1.5 bg-muted rounded-xl font-bold">Batal</button>
@@ -842,7 +842,6 @@ import {
   FileSpreadsheet,
 } from 'lucide-vue-next';
 import type { CategoryItem, ProjectKendalaItem, SubmoduleItem, CompanyItem, DivisionItem, AppUser, UserRole } from '~/types';
-import { getProjectKendalaLabel } from '~/utils/ticketHelpers';
 import TriageMasterPanel from '~/components/features/Master/TriageMasterPanel.vue';
 import SlaMasterPanel from '~/components/features/Master/SlaMasterPanel.vue';
 import ImportPanel from '~/components/features/Master/ImportPanel.vue';
@@ -992,7 +991,7 @@ const saveCategoryForm = async () => {
 };
 
 const deleteCategory = async (id: string) => {
-  const itemLabel = getProjectKendalaLabel(getCategoryName(id));
+  const itemLabel = store.categories.find(c => c.id === id)?.item_label || 'Aplikasi/Kendala';
   const ok = await doConfirm('Hapus Kategori', `Hapus kategori ${id}? Semua ${itemLabel} & Modul terkait juga akan terhapus.`);
   if (ok) {
     await store.deleteCategory(id);
@@ -1008,11 +1007,8 @@ const getCategoryName = (catId: string) => {
   return found ? found.name : catId;
 };
 
-// Nama benda untuk isi modal Aplikasi/Kendala, mengikuti kategori induk yang
-// sedang dipilih di form. Masih kosong saat modal baru dibuka (sebelum kategori
-// terpilih) dan nama kategori tak dikenal — keduanya jatuh ke label gabungan.
 const projectKendalaModalLabel = computed(() =>
-  getProjectKendalaLabel(getCategoryName(subForm.value.category_id))
+  store.categories.find(c => c.id === subForm.value.category_id)?.item_label || 'Aplikasi/Kendala'
 );
 
 const getProjectKendalaName = (subId: string) => {

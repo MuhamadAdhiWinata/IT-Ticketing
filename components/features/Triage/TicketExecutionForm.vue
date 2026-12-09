@@ -1,39 +1,41 @@
 <template>
-  <form class="p-4 rounded-lg border border-border bg-surface space-y-3" @submit.prevent="submit()">
+  <form class="p-4 rounded-lg border border-border bg-surface space-y-3" @submit.prevent="editable && submit()">
     <p class="text-xs font-bold text-foreground">Eksekusi (Pelaksana)</p>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <fieldset :disabled="!editable" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <AppSelect v-model="ef.blocked_by" :options="BLOCKED_BY" label="Tertahan Oleh" placeholder="-- Tidak tertahan --" size="sm" />
       <div>
         <label class="block text-xs font-semibold text-foreground mb-1.5">Tautan Task Odoo</label>
         <input v-model="ef.odoo_task_url" type="url" placeholder="https://..." class="w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs" />
       </div>
-    </div>
+    </fieldset>
 
     <p class="text-xs font-bold text-foreground">Solusi Penyelesaian</p>
-    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+    <fieldset :disabled="!editable && !finish" class="grid grid-cols-1 sm:grid-cols-2 gap-3">
       <AppSelect v-model="ef.solution_type" :options="SOLUTION_TYPES" label="Jenis Solusi" placeholder="-- Belum dipilih --" size="sm" />
       <div v-if="ef.solution_type === 'SEMENTARA'">
         <label class="block text-xs font-semibold text-foreground mb-1.5">Tautan Utang Teknis <span class="text-red-500">*</span></label>
         <input v-model="ef.tech_debt_url" type="url" placeholder="https://..." class="w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs" />
       </div>
-    </div>
-    <textarea v-model="ef.resolution_summary" rows="3" aria-label="Ringkasan solusi" placeholder="Jelaskan solusi yang diterapkan..." class="w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-foreground" />
+    </fieldset>
+    <textarea v-model="ef.resolution_summary" :disabled="!editable && !finish" rows="3" aria-label="Ringkasan solusi" placeholder="Jelaskan solusi yang diterapkan..." class="w-full px-3 py-1.5 rounded-lg border border-border bg-surface text-xs text-foreground" />
 
-    <div v-if="!saved || dirty" class="flex justify-end gap-2">
+    <div v-if="editable && (!saved || dirty)" class="flex justify-end gap-2">
       <button v-if="saved" type="button" :disabled="!!busy" class="px-4 py-2 rounded-lg border border-border text-xs font-bold" @click="Object.assign(ef, fromTicket())">Batalkan Perubahan</button>
       <button type="submit" :disabled="busy === 'save'" class="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-xs font-bold disabled:opacity-60">{{ busy === 'save' ? 'Menyimpan...' : saved ? 'Update Eksekusi' : 'Simpan Eksekusi' }}</button>
     </div>
     <button
+      v-if="send"
       type="button"
-      :disabled="busy === 'wait' || ticket.status !== 'PROCESS' || !solutionReady"
+      :disabled="busy === 'wait' || !ticket.phase || ticket.phase.is_initial || ticket.phase.is_final || !solutionReady"
       class="w-full px-4 py-2.5 bg-primary hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed text-primary-foreground text-xs font-bold rounded-lg shadow-md transition-all flex items-center justify-center gap-1.5"
       @click="submit(true)"
     >
       <Clock class="w-4 h-4" />
       <span>{{ busy === 'wait' ? 'Memproses...' : 'Kirim ke Pemohon' }}</span>
     </button>
-    <p class="text-[11px] text-muted-foreground text-center">
-      {{ solutionReady ? 'Hasil dikirim ke pemohon untuk dicek. Tiket masuk fase Menunggu Pemohon.' : 'Isi Jenis Solusi dan ringkasan solusi dulu (Utang Teknis wajib bila Sementara).' }}
+    <button v-if="finish" type="button" :disabled="!!busy || !solutionReady" class="min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs disabled:opacity-50" @click="submit(false, true)">Selesaikan Pekerjaan</button>
+    <p v-if="send || finish" class="text-[11px] text-muted-foreground text-center">
+      {{ solutionReady ? 'Solusi siap disimpan dan diproses.' : 'Isi Jenis Solusi dan ringkasan solusi dulu (Utang Teknis wajib bila Sementara).' }}
     </p>
   </form>
 </template>
@@ -49,7 +51,7 @@ import { useToast } from '~/composables/useToast';
 import { BLOCKED_BY, SOLUTION_TYPES } from '~/utils/ticketSpec';
 import AppSelect from '~/components/common/AppSelect.vue';
 
-const props = defineProps<{ ticket: Ticket }>();
+const props = withDefaults(defineProps<{ ticket: Ticket; send?: boolean; finish?: boolean; editable?: boolean }>(), { editable: true });
 const store = useAppStore();
 const { showError } = useModal();
 const { toast } = useToast();
@@ -69,20 +71,32 @@ const solutionReady = computed(() => !!ef.solution_type && !!ef.resolution_summa
   && (ef.solution_type !== 'SEMENTARA' || !!ef.tech_debt_url.trim()));
 const dirty = computed(() => JSON.stringify(ef) !== JSON.stringify(fromTicket()));
 
-// "Menunggu Pemohon" ikut menyimpan isian form agar tidak hilang.
-async function submit(waiting = false) {
+async function submit(waiting = false, finish = false) {
   if (busy.value) return;
   busy.value = waiting ? 'wait' : 'save';
   try {
+    if (finish) {
+      await store.runTicketAction(props.ticket.id, 'FINISH', { solution: {
+        type: ef.solution_type, summary: ef.resolution_summary.trim(),
+        ...(ef.odoo_task_url.trim() ? { odoo_task_url: ef.odoo_task_url.trim() } : {}),
+        ...(ef.solution_type === 'SEMENTARA' ? { tech_debt_url: ef.tech_debt_url.trim() } : {}),
+      } });
+      toast('Pekerjaan selesai.', 'success');
+      return;
+    }
     await apiFetch(`/api/tickets/${props.ticket.id}/execution`, {
       method: 'POST',
       body: {
+        from_phase: props.ticket.phase?.id,
+        ...(props.editable ? {
         blocked_by: ef.blocked_by || null,
         odoo_task_url: ef.odoo_task_url.trim() || null,
         solution_type: ef.solution_type || null,
         resolution_summary: ef.resolution_summary.trim() || null,
         tech_debt_url: ef.solution_type === 'SEMENTARA' ? ef.tech_debt_url.trim() || null : null,
+        } : {}),
         ...(waiting ? { waiting: true } : {}),
+        ...(finish ? { finish: true } : {}),
       },
     });
     await store.refreshTicket(props.ticket.id);

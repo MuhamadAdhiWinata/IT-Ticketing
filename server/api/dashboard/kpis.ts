@@ -54,8 +54,8 @@ export default defineEventHandler(async (event) => {
   });
 
   relevantTickets.forEach(t => {
-    if (t.status === 'SELESAI') completedInRangeCount++;
-    if (t.status === 'PROCESS' || t.status === 'DELEGASI') onProgressCount++;
+    if (t.phase?.is_final) completedInRangeCount++;
+    if (t.phase && !t.phase.is_initial && !t.phase.is_final) onProgressCount++;
   });
 
   return successResponse({

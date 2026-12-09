@@ -9,8 +9,11 @@ import {
   json,
   index,
   primaryKey,
+  tinyint,
+  unique,
 } from 'drizzle-orm/mysql-core';
 import { relations } from 'drizzle-orm';
+import type { ActionRole } from '../../types';
 
 // ── Companies (master Perusahaan/PT) ──
 export const companies = mysqlTable('companies', {
@@ -73,17 +76,88 @@ export const usersRelations = relations(users, ({ one, many }) => ({
 }));
 
 // ── Categories & Project/Kendala ──
+// Divisi Layanan (di UI): code SW/SP/PD, prefix nomor tiket, label tingkat kedua (project_kendala), flag form.
 export const categories = mysqlTable('categories', {
   id: varchar('id', { length: 50 }).primaryKey(),
   name: varchar('name', { length: 255 }).notNull().unique(),
-  slaCritical: int('sla_critical').default(1), // hours
-  slaHigh: int('sla_high').default(4),
-  slaMedium: int('sla_medium').default(8),
-  slaLow: int('sla_low').default(24),
+  code: varchar('code', { length: 10 }).unique(),
+  prefix: varchar('prefix', { length: 10 }),
+  itemLabel: varchar('item_label', { length: 50 }),
+  requireLocation: int('require_location', { unsigned: true }).notNull().default(1),
+  allowGuest: int('allow_guest', { unsigned: true }).notNull().default(0),
+  isActive: int('is_active', { unsigned: true }).notNull().default(1),
+  sortOrder: int('sort_order', { unsigned: true }).notNull().default(0),
 });
 
 export const categoriesRelations = relations(categories, ({ many }) => ({
   projectKendala: many(projectKendala),
+  phases: many(categoryPhases),
+  layananUsers: many(userLayanan),
+}));
+
+// ── Fase per Divisi Layanan. Susunan: tepat 1 is_initial (pertama), tepat 1 is_final (terakhir). ──
+export const categoryPhases = mysqlTable('category_phases', {
+  id: varchar('id', { length: 50 }).primaryKey(),
+  categoryId: varchar('category_id', { length: 50 }).notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  name: varchar('name', { length: 100 }).notNull(),
+  sortOrder: int('sort_order', { unsigned: true }).notNull().default(0),
+  isInitial: int('is_initial', { unsigned: true }).notNull().default(0),
+  isFinal: int('is_final', { unsigned: true }).notNull().default(0),
+  pausesSla: int('pauses_sla', { unsigned: true }).notNull().default(0),
+  isActive: int('is_active', { unsigned: true }).notNull().default(1),
+}, (table) => ({
+  idxCategory: index('idx_category_phases_category').on(table.categoryId),
+}));
+
+export const categoryPhasesRelations = relations(categoryPhases, ({ one, many }) => ({
+  category: one(categories, { fields: [categoryPhases.categoryId], references: [categories.id] }),
+  actions: many(phaseActions),
+}));
+
+// Aksi aktif per fase; action_key dari katalog di kode (utils/phaseSpec.ts), allowed_roles: ADMIN | MEMBER | REQUESTER.
+export const phaseActions = mysqlTable('phase_actions', {
+  phaseId: varchar('phase_id', { length: 50 }).notNull().references(() => categoryPhases.id, { onDelete: 'cascade' }),
+  actionKey: varchar('action_key', { length: 40 }).notNull(),
+  required: int('required', { unsigned: true }).notNull().default(0),
+  allowedRoles: json('allowed_roles').$type<ActionRole[]>().notNull(),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.phaseId, table.actionKey] }),
+}));
+
+export const phaseActionsRelations = relations(phaseActions, ({ one }) => ({
+  phase: one(categoryPhases, { fields: [phaseActions.phaseId], references: [categoryPhases.id] }),
+}));
+
+// Anggota dan admin per Divisi Layanan. PM = admin semua divisi (di kode, tanpa baris).
+export const userLayanan = mysqlTable('user_layanan', {
+  userId: varchar('user_id', { length: 50 }).notNull().references(() => users.id, { onDelete: 'cascade' }),
+  categoryId: varchar('category_id', { length: 50 }).notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  isAdmin: int('is_admin', { unsigned: true }).notNull().default(0),
+}, (table) => ({
+  pk: primaryKey({ columns: [table.userId, table.categoryId] }),
+  idxCategory: index('idx_user_layanan_category').on(table.categoryId),
+}));
+
+export const userLayananRelations = relations(userLayanan, ({ one }) => ({
+  user: one(users, { fields: [userLayanan.userId], references: [users.id] }),
+  category: one(categories, { fields: [userLayanan.categoryId], references: [categories.id] }),
+}));
+
+// ── Master opsi dropdown. category_id NULL = berlaku semua layanan; terisi = khusus layanan itu dan menimpa opsi
+// umum untuk grup yang sama. NULL tidak bentrok di unique MariaDB, jadi duplikat opsi umum dicegah di service
+// (server/services/option-master.ts). is_locked = nilai yang dirujuk kode: tidak bisa dihapus/diganti value-nya. ──
+export const optionMaster = mysqlTable('option_master', {
+  id: varchar('id', { length: 50 }).primaryKey(),
+  groupKey: varchar('group_key', { length: 40 }).notNull(),
+  value: varchar('value', { length: 50 }).notNull(),
+  label: varchar('label', { length: 100 }).notNull(),
+  sortOrder: int('sort_order').notNull().default(0),
+  isActive: tinyint('is_active').notNull().default(1),
+  isLocked: tinyint('is_locked').notNull().default(0),
+  categoryId: varchar('category_id', { length: 50 }).references(() => categories.id, { onDelete: 'cascade' }),
+}, (table) => ({
+  uqScopeValue: unique('uq_option_master_scope_value').on(table.groupKey, table.categoryId, table.value),
+  idxGroup: index('idx_option_master_group').on(table.groupKey),
 }));
 
 export const projectKendala = mysqlTable('project_kendala', {
@@ -157,12 +231,19 @@ export const tickets = mysqlTable('tickets', {
   id: varchar('id', { length: 50 }).primaryKey(),
   title: text('title').notNull(),
   description: text('description').notNull(),
-  category: varchar('category', { length: 100 }).notNull(),
   projectKendala: varchar('project_kendala', { length: 100 }),
   submodule: varchar('submodule', { length: 100 }),
   location: varchar('location', { length: 500 }).notNull(),
   priority: varchar('priority', { length: 50 }).notNull(),
-  status: varchar('status', { length: 50 }).notNull(),
+
+  // Divisi Layanan dan fase dinamis (nullable selama kode lama belum mengisinya).
+  categoryId: varchar('category_id', { length: 50 }).references(() => categories.id),
+  phaseId: varchar('phase_id', { length: 50 }).references(() => categoryPhases.id),
+  outcome: varchar('outcome', { length: 20 }), // Selesai | Ditutup | Dialihkan; hanya terisi di fase final
+  // Tiket tamu (tanpa login): identitas ditulis pelapor, token pelacakan disimpan sebagai hash.
+  guestName: varchar('guest_name', { length: 255 }),
+  guestContact: varchar('guest_contact', { length: 255 }),
+  trackTokenHash: varchar('track_token_hash', { length: 64 }),
 
   // Creator
   createdBy: varchar('created_by', { length: 50 }).notNull().references(() => users.id),
@@ -211,6 +292,10 @@ export const tickets = mysqlTable('tickets', {
   evidenceSteps: text('evidence_steps'),
   channel: varchar('channel', { length: 20 }).notNull().default('FORM'), // FORM | PERCAKAPAN | INTERNAL
   contact: varchar('contact', { length: 255 }), // kontak yang dapat dihubungi (Tally: "Kontak yang dapat dihubungi")
+  contactEmail: varchar('contact_email', { length: 255 }),
+  // Pengadaan: nilai dari master opsi REQUEST_KIND dan REQUEST_NATURE.
+  requestKind: varchar('request_kind', { length: 50 }),
+  requestNature: varchar('request_nature', { length: 50 }),
   // Kode referensi dari sistem luar (mis. kode form, ID gap dokumentasi). Bisa dicari dan difilter.
   externalRef: varchar('external_ref', { length: 100 }),
 
@@ -227,10 +312,8 @@ export const tickets = mysqlTable('tickets', {
   dataComplete: varchar('data_complete', { length: 20 }), // YA | TIDAK; null = belum dinilai (kolom "Lengkap saat masuk")
 
   // Eksekusi (Pelaksana)
-  waitingStartedAt: timestamp('waiting_started_at', { mode: 'string' }),
-  waitingEndedAt: timestamp('waiting_ended_at', { mode: 'string' }),
   blockedBy: varchar('blocked_by', { length: 20 }), // RILIS | PIHAK_KETIGA | LAINNYA
-  // Pengecekan pemohon di fase Menunggu Pemohon (waktu kirim = waitingStartedAt). Nama disimpan langsung, seperti dutyConfirmedBy.
+  // Nama pemeriksa disimpan langsung, seperti dutyConfirmedBy.
   submittedBy: varchar('submitted_by', { length: 255 }),
   reviewStartedAt: timestamp('review_started_at', { mode: 'string' }),
   reviewStartedBy: varchar('review_started_by', { length: 255 }),
@@ -243,21 +326,39 @@ export const tickets = mysqlTable('tickets', {
   createdAt: timestamp('created_at', { mode: 'string' }).notNull(),
   ticketNumber: varchar('ticket_number', { length: 50 }),
   issuedAt: timestamp('issued_at', { mode: 'string' }),
-  acknowledgedAt: timestamp('acknowledged_at', { mode: 'string' }),
-  triagedAt: timestamp('triaged_at', { mode: 'string' }), // tombol "Mulai Triase": masuk fase Ditriase
   acceptedAt: timestamp('accepted_at', { mode: 'string' }),
   processStartedAt: timestamp('process_started_at', { mode: 'string' }),
-  completedAt: timestamp('completed_at', { mode: 'string' }),
-  firstCompletedAt: timestamp('first_completed_at', { mode: 'string' }), // selesai pertama; tidak ditimpa saat dibuka ulang (dasar SLA resolusi)
 }, (table) => ({
-  idxStatus: index('idx_tickets_status').on(table.status),
   idxCreatedBy: index('idx_tickets_created_by').on(table.createdBy),
   idxAssignedTo: index('idx_tickets_assigned_to').on(table.assignedTo),
   idxCreatedAt: index('idx_tickets_created_at').on(table.createdAt),
   idxExternalRef: index('idx_tickets_external_ref').on(table.externalRef),
+  idxCategoryId: index('idx_tickets_category_id').on(table.categoryId),
+  idxPhaseId: index('idx_tickets_phase_id').on(table.phaseId),
+}));
+
+// ── Riwayat fase tiket: dasar hitung SLA. left_at null = fase berjalan. ──
+export const ticketPhaseLog = mysqlTable('ticket_phase_log', {
+  id: varchar('id', { length: 50 }).primaryKey(),
+  ticketId: varchar('ticket_id', { length: 50 }).notNull().references(() => tickets.id),
+  phaseId: varchar('phase_id', { length: 50 }).notNull().references(() => categoryPhases.id),
+  enteredAt: timestamp('entered_at', { mode: 'string' }).notNull(),
+  leftAt: timestamp('left_at', { mode: 'string' }),
+  by: varchar('by_user', { length: 50 }).references(() => users.id),
+}, (table) => ({
+  idxTicket: index('idx_ticket_phase_log_ticket').on(table.ticketId),
+  idxPhase: index('idx_ticket_phase_log_phase').on(table.phaseId),
+}));
+
+export const ticketPhaseLogRelations = relations(ticketPhaseLog, ({ one }) => ({
+  ticket: one(tickets, { fields: [ticketPhaseLog.ticketId], references: [tickets.id] }),
+  phase: one(categoryPhases, { fields: [ticketPhaseLog.phaseId], references: [categoryPhases.id] }),
 }));
 
 export const ticketsRelations = relations(tickets, ({ one, many }) => ({
+  layanan: one(categories, { fields: [tickets.categoryId], references: [categories.id] }),
+  phase: one(categoryPhases, { fields: [tickets.phaseId], references: [categoryPhases.id] }),
+  phaseLog: many(ticketPhaseLog),
   creator: one(users, { fields: [tickets.createdBy], references: [users.id] }),
   requester: one(users, { fields: [tickets.requestedBy], references: [users.id] }),
   assignee: one(users, { fields: [tickets.assignedTo], references: [users.id] }),
@@ -566,12 +667,16 @@ export const priorityMatrix = mysqlTable('priority_matrix', {
 
 // ── Master SLA (sheet "SLA Configuration"): target per prioritas + parameter jam kerja. ──
 // priority_id: P1-P4 untuk Insiden, DEFAULT untuk tiket yang belum ditriase. coverage: ALWAYS (24/7) | BUSINESS (jam kerja).
+// Satu set target per Divisi Layanan.
 export const slaTargets = mysqlTable('sla_targets', {
-  priorityId: varchar('priority_id', { length: 10 }).primaryKey(),
+  categoryId: varchar('category_id', { length: 50 }).notNull().references(() => categories.id, { onDelete: 'cascade' }),
+  priorityId: varchar('priority_id', { length: 10 }).notNull(),
   responseHours: double('response_hours').notNull(),
   resolutionHours: double('resolution_hours').notNull(),
   coverage: varchar('coverage', { length: 10 }).notNull(),
-});
+}, (table) => ({
+  pk: primaryKey({ columns: [table.categoryId, table.priorityId] }),
+}));
 
 export const slaSettings = mysqlTable('sla_settings', {
   key: varchar('key', { length: 40 }).primaryKey(),
