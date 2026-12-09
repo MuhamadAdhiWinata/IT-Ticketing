@@ -73,8 +73,12 @@ async function remove() {
   if (!draft.value || !await confirm('Hapus Divisi Layanan', `Hapus "${draft.value.name}" beserta fase, anggota, dan target SLA?`, 'Hapus')) return;
   saving.value = true; error.value = '';
   try {
-    await apiFetch(`/api/categories/${draft.value.id}`, { method: 'DELETE' });
+    const id = draft.value.id;
+    await apiFetch(`/api/categories/${id}`, { method: 'DELETE' });
     await store.reloadCategories();
+    const removed = new Set(store.projectKendala.filter(s => s.category_id === id).map(s => s.id));
+    store.projectKendala = store.projectKendala.filter(s => !removed.has(s.id));
+    store.submodules = store.submodules.filter(m => !removed.has(m.project_kendala_id));
     draft.value = null;
     toast('Divisi Layanan dihapus.', 'success');
   } catch (e: any) { error.value = e?.data?.statusMessage || e.message || 'Gagal menghapus Divisi Layanan.'; }
