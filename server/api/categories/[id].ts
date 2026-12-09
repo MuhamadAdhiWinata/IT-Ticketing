@@ -1,9 +1,8 @@
 import { db } from '~/server/database/client';
-import { categories } from '~/server/database/schema';
 import { successResponse } from '~/server/utils/response';
 import { requireClaim } from '~/server/utils/authorize';
 import { CLAIM } from '~/utils/permissions';
-import { eq } from 'drizzle-orm';
+import { saveCategory, deleteCategory } from '~/server/services/layanan-master';
 import { serializeCategory } from '~/server/utils/serialize';
 import { categoryPhases } from '~/server/utils/category-phases';
 
@@ -27,22 +26,13 @@ export default defineEventHandler(async (event) => {
 
   if (method === 'PUT') {
     await requireClaim(event, CLAIM.MANAGE_MASTER);
-    const body = await readBody(event);
-
-    await db.update(categories).set({
-      name: body.name,
-    }).where(eq(categories.id, id)).execute();
-
-    const updatedCategory = await db.query.categories.findFirst({
-      where: (c, { eq: e }) => e(c.id, id),
-    });
-    if (!updatedCategory) throw createError({ statusCode: 404, statusMessage: 'Category not found' });
-    return successResponse({ ...updatedCategory, ...serializeCategory(updatedCategory) });
+    const updatedCategory = await saveCategory(await readBody(event), id);
+    return successResponse({ ...updatedCategory, ...serializeCategory(updatedCategory), phases: await categoryPhases(id) });
   }
 
   if (method === 'DELETE') {
     await requireClaim(event, CLAIM.MANAGE_MASTER);
-    await db.delete(categories).where(eq(categories.id, id)).execute();
+    await deleteCategory(id);
     return successResponse({ id, deleted: true });
   }
 

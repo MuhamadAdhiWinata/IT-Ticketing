@@ -1,4 +1,6 @@
 import { defineStore } from 'pinia';
+import type { WorkOwnershipFilter } from '~/types';
+import { defaultWorkOwnership } from '~/utils/workOwnership';
 import type { CategoryPhase, TicketAllowedActions } from '~/types';
 import type { TriageMaster, SlaMaster, AppUser, Ticket, TicketAction, TicketActionOptions, CategoryItem, ProjectKendalaItem, SubmoduleItem, CompanyItem, DivisionItem, PendingAttachment, OptionMap } from '~/types';
 import { useAuthStore } from '~/stores/auth';
@@ -19,6 +21,7 @@ export const useAppStore = defineStore('app', {
     allowedActions: {} as Record<string, TicketAllowedActions | null>,
     allowedActionsError: {} as Record<string, string>,
     currentUser: null as AppUser | null,
+    workOwnershipChoices: {} as Record<string, WorkOwnershipFilter>,
     tickets: [] as Ticket[],
     myTickets: [] as Ticket[],
     myTicketsLoading: false,
@@ -50,9 +53,14 @@ export const useAppStore = defineStore('app', {
   }),
 
   getters: {
+    workOwnershipFilter: (state): WorkOwnershipFilter => state.currentUser
+      ? state.workOwnershipChoices[state.currentUser.id] ?? defaultWorkOwnership(state.currentUser.role) : 'ALL',
     phasesOf: (state) => (categoryId: string | null | undefined): CategoryPhase[] => state.categories.find(c => c.id === categoryId)?.phases ?? [],
   },
   actions: {
+    setWorkOwnershipFilter(value: WorkOwnershipFilter) {
+      if (this.currentUser) this.workOwnershipChoices[this.currentUser.id] = value;
+    },
     async postTicketAction(ticketId: string, path: string, body: Record<string, unknown> = {}) {
       const ticket = this.selectedTicket?.id === ticketId ? this.selectedTicket : this.tickets.find(t => t.id === ticketId);
       await apiFetch(`/api/tickets/${ticketId}/${path}`, { method: 'POST', body: { ...body, from_phase: ticket?.phase?.id } });
@@ -475,39 +483,18 @@ export const useAppStore = defineStore('app', {
       }
     },
 
-    async addCategory(cat: CategoryItem) {
-      try {
-        const res = await apiFetch<{ success: boolean; data: CategoryItem }>('/api/categories', {
-          method: 'POST',
-          body: cat,
-        });
-        this.categories = [...this.categories, res.data];
-      } catch (e) {
-        console.error('Failed to add category:', e);
-      }
+    async reloadCategories() {
+      this.categories = (await apiFetch<{ data: CategoryItem[] }>('/api/categories')).data;
     },
-
-    async updateCategory(cat: CategoryItem) {
-      try {
-        const res = await apiFetch<{ success: boolean; data: CategoryItem }>(`/api/categories/${cat.id}`, { method: 'PUT', body: cat });
-        this.categories = this.categories.map(c => c.id === cat.id ? res.data : c);
-      } catch (e) {
-        console.error('Failed to update category:', e);
-      }
+    async saveLayanan(cat: CategoryItem, creating = false) {
+      const res = await apiFetch<{ data: CategoryItem }>(creating ? '/api/categories' : `/api/categories/${cat.id}`, { method: creating ? 'POST' : 'PUT', body: cat });
+      await this.reloadCategories();
+      return res.data;
     },
-
-    async deleteCategory(catId: string) {
-      try {
-        await apiFetch(`/api/categories/${catId}`, { method: 'DELETE' });
-        this.categories = this.categories.filter(c => c.id !== catId);
-        const removedSubIds = this.projectKendala.filter(s => s.category_id === catId).map(s => s.id);
-        this.projectKendala = this.projectKendala.filter(s => s.category_id !== catId);
-        this.submodules = this.submodules.filter(m => !removedSubIds.includes(m.project_kendala_id));
-      } catch (e) {
-        console.error('Failed to delete category:', e);
-      }
+    async saveLayananPhases(id: string, phases: import('~/types').CategoryPhaseDraft[]) {
+      await apiFetch(`/api/categories/${id}/phases`, { method: 'PUT', body: phases });
+      await this.reloadCategories();
     },
-
     async addProjectKendala(sub: ProjectKendalaItem) {
       try {
         const res = await apiFetch<{ success: boolean; data: ProjectKendalaItem }>('/api/project-kendala', { method: 'POST', body: sub });

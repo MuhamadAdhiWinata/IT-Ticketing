@@ -3,7 +3,9 @@ export type UserRole = string;
 
 export type TicketAction = 'NEXT_PHASE' | 'FINISH' | 'REOPEN' | 'DELEGATE' | 'RETURN_DELEGATION';
 export type TicketState = 'AWAL' | 'BERJALAN' | 'AKHIR';
-export interface CategoryPhase { id: string; name: string; sort_order: number; is_initial: boolean; is_final: boolean; pauses_sla: boolean; actions: { key: ActionKey; roles: ActionRole[]; required: boolean }[] }
+export interface CategoryPhase { id: string; name: string; sort_order: number; is_initial: boolean; is_final: boolean; pauses_sla: boolean; is_active?: boolean; actions: { key: ActionKey; roles: ActionRole[]; required: boolean }[] }
+export type CategoryPhaseDraft = Omit<CategoryPhase, 'id' | 'sort_order'> & { id?: string };
+export interface LayananMember { user_id: string; is_admin: boolean }
 export type TicketAllowedActions = Awaited<ReturnType<typeof import('../server/services/ticketing/permissions').getAllowedActions>>;
 
 export interface TicketActionOptions {
@@ -375,3 +377,5 @@ export type OptionGroupKey =
   | 'TRANSFER_TARGET' | 'BLOCKED_BY' | 'SOLUTION_TYPE' | 'REQUEST_KIND' | 'REQUEST_NATURE';
 export interface OptionItem { value: string; label: string; is_active: boolean; is_locked: boolean }
 export type OptionMap = Record<string, OptionItem[]>;
+export interface OptionEditorData { options: OptionMap; overrides: OptionGroupKey[] }
+export type WorkOwnershipFilter = 'ALL' | 'MINE';

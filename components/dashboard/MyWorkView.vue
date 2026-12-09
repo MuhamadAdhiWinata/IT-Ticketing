@@ -8,7 +8,7 @@
           <span>Pekerjaan Pribadi IT Worker</span>
         </div>
         <h2 class="text-lg font-bold text-foreground">
-          Pekerjaan Saya ({{ currentUser.name }})
+          {{ workOwnershipFilter === 'MINE' ? 'Pekerjaan Saya' : 'Semua Pekerjaan' }}
         </h2>
         <p class="text-xs text-muted-foreground">
           Pantau langsung seluruh tiket yang menjadi tanggung jawab primer Anda maupun tim pendukung.
@@ -38,6 +38,12 @@
 
     <!-- Filters -->
     <div class="bg-surface rounded-lg border border-border p-3 shadow-xs">
+      <label class="mb-3 block text-xs text-foreground">Cakupan pekerjaan
+        <select v-model="workOwnershipFilter" class="min-h-11 w-full rounded-lg border border-border bg-surface px-3 focus-visible:outline-2 focus-visible:outline-primary">
+          <option value="MINE">Pekerjaan saya</option>
+          <option value="ALL">Semua</option>
+        </select>
+      </label>
       <div class="flex flex-wrap items-center gap-1.5">
         <button
           v-for="st in [{ value: 'ALL', label: 'Semua Status' }, ...STATE_FILTERS]"
@@ -86,7 +92,7 @@
       </div>
     </div>
 
-    <UiEmptyState v-else title="Tidak ada tiket" description="Tidak ada tiket pekerjaan yang ditugaskan kepada Anda pada filter ini." />
+    <UiEmptyState v-else title="Tidak ada tiket" description="Tidak ada tiket yang sesuai dengan filter pekerjaan dan status ini." />
   </div>
 </template>
 
@@ -97,6 +103,11 @@ import { Briefcase } from 'lucide-vue-next';
 import type { AppUser, Ticket } from '~/types';
 import { formatOrgLabel } from '~/utils/identity';
 import { STATE_FILTERS, matchesStateFilter } from '~/utils/ticketSpec';
+import { useAppStore } from '~/stores/app';
+import { matchesWorkOwnership } from '~/utils/workOwnership';
+
+const store = useAppStore();
+const workOwnershipFilter = computed({ get: () => store.workOwnershipFilter, set: value => store.setWorkOwnershipFilter(value) });
 
 function orgLabel(t: Ticket) {
   return formatOrgLabel({
@@ -114,15 +125,7 @@ const props = defineProps<{
 
 const statusFilter = ref('ALL');
 
-const myAssignedTickets = computed(() => {
-  const currentUserId = props.currentUser.id;
-  return props.tickets.filter(t =>
-    (t.assignedTo && t.assignedTo === currentUserId) ||
-    (t.requestedBy && t.requestedBy === currentUserId) ||
-    (t.members?.some(m => m.user_id === currentUserId)) ||
-    (t.worklogs?.some(wl => wl.worker_id === currentUserId))
-  );
-});
+const myAssignedTickets = computed(() => props.tickets.filter(t => matchesWorkOwnership(t, props.currentUser.id, workOwnershipFilter.value)));
 
 const filteredTickets = computed(() => {
   return myAssignedTickets.value.filter(t => matchesStateFilter(t, statusFilter.value));

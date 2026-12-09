@@ -7,7 +7,7 @@ import {
   AFFECTED_SCOPES, BLOCKED_BY, CATALOG_ITEMS, SOLUTION_TYPES, TICKET_TYPES, TRANSFER_TARGETS, UNITS, WORK_STATUSES,
   type Opt,
 } from '~/utils/ticketSpec';
-import type { OptionGroupKey, OptionItem, OptionMap } from '~/types';
+import type { OptionGroupKey, OptionItem, OptionMap, OptionEditorData } from '~/types';
 import { fail, parse } from './ticketing/common';
 
 export const OPTION_GROUPS: [OptionGroupKey, ...OptionGroupKey[]] = [
@@ -92,7 +92,7 @@ export function clearOptionCache() { cache = null; }
 async function loadRows(): Promise<Row[]> {
   if (cache && Date.now() - cache.at < 5000) return cache.rows;
   if (!seeded) seeded = await seedOptionMaster();
-  const rows = await db.select().from(optionMaster).where(ne(optionMaster.value, EMPTY_OVERRIDE)).orderBy(asc(optionMaster.sortOrder), asc(optionMaster.value));
+  const rows = await db.select().from(optionMaster).orderBy(asc(optionMaster.sortOrder), asc(optionMaster.value));
   cache = { at: Date.now(), rows };
   return rows;
 }
@@ -104,13 +104,23 @@ const toItem = (r: Row): OptionItem => ({ value: r.value, label: r.label, is_act
 export async function getOptions(categoryId?: string | null): Promise<OptionMap> {
   const rows = await loadRows();
   const out: OptionMap = {};
-  for (const r of rows) if (!r.categoryId) (out[r.groupKey] ??= []).push(toItem(r));
+  for (const r of rows) if (!r.categoryId && r.value !== EMPTY_OVERRIDE) (out[r.groupKey] ??= []).push(toItem(r));
   if (categoryId) {
     const own: OptionMap = {};
-    for (const r of rows) if (r.categoryId === categoryId) (own[r.groupKey] ??= []).push(toItem(r));
+    for (const r of rows) if (r.categoryId === categoryId) {
+      if (r.value !== EMPTY_OVERRIDE) (own[r.groupKey] ??= []).push(toItem(r));
+      else if (r.label === 'EMPTY') own[r.groupKey] ??= [];
+    }
     Object.assign(out, own);
   }
   return out;
+}
+
+export async function getOptionEditor(categoryId?: string | null): Promise<OptionEditorData> {
+  const options = await getOptions(categoryId);
+  const rows = await loadRows();
+  return { options, overrides: categoryId ? [...new Set(rows.filter(r => r.categoryId === categoryId
+    && (r.value !== EMPTY_OVERRIDE || r.label === 'EMPTY')).map(r => r.groupKey as OptionGroupKey))] : [] };
 }
 
 export async function activeValues(group: OptionGroupKey, categoryId?: string | null): Promise<string[]> {
@@ -132,6 +142,7 @@ const SaveSchema = z.object({
   group: z.enum(OPTION_GROUPS),
   category_id: z.string().trim().min(1).max(50).nullish(),
   options: z.array(Item).max(200),
+  empty_override: z.boolean().optional(),
 });
 
 // Simpan satu grup untuk satu cakupan (umum, atau khusus layanan) dalam satu transaksi. Urutan input = urutan tampil.
@@ -141,6 +152,7 @@ export async function saveOptions(input: unknown): Promise<OptionMap> {
   const v = parse(SaveSchema, input);
   const group = v.group;
   const categoryId = v.category_id || null;
+  if (v.empty_override && (!categoryId || v.options.length)) fail(400, 'Kosongkan hanya untuk layanan dengan daftar opsi kosong');
   const [col, maxLen] = TICKET_COLUMN[group];
   await loadRows(); // pastikan benih terisi sebelum membandingkan
 
@@ -162,7 +174,7 @@ export async function saveOptions(input: unknown): Promise<OptionMap> {
     if (seen.has(key)) fail(400, `Nilai ${o.value} dipakai dua kali`);
     seen.add(key);
     // Nilai bawaan lama (mis. 'Holding') tetap boleh; hanya nilai baru yang dibatasi hurufbesar/angka/_/-.
-    if (!byValue.has(o.value) && !NEW_VALUE.test(o.value)) fail(400, `Nilai ${o.value}: huruf besar, angka, underscore, strip (1-50 karakter)`);
+    if (!byValue.has(o.value) && !general.some(r => r.value === o.value) && !NEW_VALUE.test(o.value)) fail(400, `Nilai ${o.value}: huruf besar, angka, underscore, strip (1-50 karakter)`);
     if (o.value.length > maxLen) fail(400, `Nilai ${o.value} melebihi ${maxLen} karakter (batas kolom tiket untuk ${group})`);
   }
 
@@ -172,7 +184,7 @@ export async function saveOptions(input: unknown): Promise<OptionMap> {
   const lockedGone = categoryId ? [] : removed.filter(r => r.isLocked).map(r => r.value);
   if (lockedGone.length) fail(409, `Nilai ${lockedGone.join(', ')} dirujuk kode dan tidak bisa dihapus atau diganti; ubah label atau nonaktifkan saja`);
   // Override layanan untuk grup berlogika wajib memuat semua nilai terkunci, kalau tidak kode kehilangan rujukannya.
-  if (categoryId && v.options.length) {
+  if (categoryId && (v.options.length || v.empty_override)) {
     const missing = [...generalLocked].filter(x => !next.has(x));
     if (missing.length) fail(400, `Opsi khusus layanan harus memuat nilai terkunci: ${missing.join(', ')}`);
   }
@@ -180,7 +192,7 @@ export async function saveOptions(input: unknown): Promise<OptionMap> {
   if (removed.length) {
     const generalValues = new Set(general.map(r => r.value));
     // Di cakupan layanan, nilai yang tetap ada di opsi umum tidak jadi yatim (kembali ke opsi umum), jadi tidak perlu dicek.
-    const check = categoryId && !v.options.length ? removed.filter(r => !generalValues.has(r.value)) : removed;
+    const check = categoryId && !v.options.length && !v.empty_override ? removed.filter(r => !generalValues.has(r.value)) : removed;
     if (check.length) {
       const [used] = await db.select({ n: count() }).from(tickets)
         .where(and(inArray(col, check.map(r => r.value)), categoryId ? eq(tickets.categoryId, categoryId) : undefined));
@@ -193,8 +205,8 @@ export async function saveOptions(input: unknown): Promise<OptionMap> {
     if (removed.length) await tx.delete(optionMaster).where(inArray(optionMaster.id, removed.map(r => r.id)));
     if (categoryId && !v.options.length) await tx.insert(optionMaster).values({
       id: optionId(group, categoryId, EMPTY_OVERRIDE), groupKey: group, categoryId, value: EMPTY_OVERRIDE,
-      label: EMPTY_OVERRIDE, isActive: 0, isLocked: 0, sortOrder: 0,
-    }).onDuplicateKeyUpdate(noop);
+      label: v.empty_override ? 'EMPTY' : EMPTY_OVERRIDE, isActive: 0, isLocked: 0, sortOrder: 0,
+    }).onDuplicateKeyUpdate({ set: { label: v.empty_override ? 'EMPTY' : EMPTY_OVERRIDE } });
     const fresh: (typeof optionMaster.$inferInsert)[] = [];
     for (const [i, o] of v.options.entries()) {
       const active = o.is_active === false ? 0 : 1;

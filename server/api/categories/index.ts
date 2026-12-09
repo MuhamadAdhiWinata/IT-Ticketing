@@ -1,9 +1,8 @@
 import { db } from '~/server/database/client';
-import { categories } from '~/server/database/schema';
 import { successResponse } from '~/server/utils/response';
 import { requireClaim } from '~/server/utils/authorize';
 import { CLAIM } from '~/utils/permissions';
-import { eq } from 'drizzle-orm';
+import { saveCategory } from '~/server/services/layanan-master';
 import { serializeCategory } from '~/server/utils/serialize';
 import { categoryPhases } from '~/server/utils/category-phases';
 
@@ -19,18 +18,7 @@ export default defineEventHandler(async (event) => {
 
   if (method === 'POST') {
     await requireClaim(event, CLAIM.MANAGE_MASTER);
-    const body = await readBody(event);
-    if (!body.name) throw createError({ statusCode: 400, statusMessage: 'Nama kategori wajib diisi' });
-
-    const id = body.id || `CAT-${Date.now()}`;
-    const idTaken = await db.query.categories.findFirst({ where: (c, { eq: e }) => e(c.id, id) });
-    if (idTaken) throw createError({ statusCode: 409, statusMessage: 'ID kategori sudah dipakai' });
-    await db.insert(categories).values({
-      id,
-      name: body.name,
-    }).execute();
-
-    const created = (await db.select().from(categories).where(eq(categories.id, id)))[0]!;
-    return successResponse({ ...created, ...serializeCategory(created) });
+    const created = await saveCategory(await readBody(event));
+    return successResponse({ ...created, ...serializeCategory(created), phases: await categoryPhases(created.id) });
   }
 });

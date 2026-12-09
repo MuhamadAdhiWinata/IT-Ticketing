@@ -9,7 +9,7 @@ import { type Actor, type DbExec, fail, isIT, lockTicket, newId, nowTs } from '.
 let cache = new Map<string, { at: number; phases: PhaseDef[] }>();
 export const clearPhaseCache = () => { cache = new Map(); };
 
-async function loadPhases(categoryId: string): Promise<PhaseDef[]> {
+export async function loadPhases(categoryId: string): Promise<PhaseDef[]> {
   const hit = cache.get(categoryId);
   if (hit && Date.now() - hit.at < 5000) return hit.phases;
   const rows = await db.select().from(categoryPhases).where(eq(categoryPhases.categoryId, categoryId))

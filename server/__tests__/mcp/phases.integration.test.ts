@@ -241,21 +241,21 @@ describe('seed fase tanpa kolom legacy', () => {
   });
 });
 
-describe('seed TRANSFER ke DB lama', () => {
+describe('seed menghormati pilihan aksi admin', () => {
   const phaseIdsOf = async (categoryId: string) => (await db.select({ id: categoryPhases.id }).from(categoryPhases).where(eq(categoryPhases.categoryId, categoryId))).map(r => r.id);
   const transferRows = async (categoryId: string) =>
     db.select().from(phaseActions).where(and(inArray(phaseActions.phaseId, await phaseIdsOf(categoryId)), eq(phaseActions.actionKey, 'TRANSFER')));
 
-  it('semua baris TRANSFER satu divisi dihapus: seed mengembalikannya sesuai preset; divisi lain tak berubah', async () => {
-    const swBefore = await transferRows(cat.SW!);
+  it('semua baris TRANSFER satu divisi dihapus admin: seed tidak mengembalikannya', async () => {
     const sp = await transferRows(cat.SP!);
     expect(sp).toHaveLength(2);
-    await db.delete(phaseActions).where(and(inArray(phaseActions.phaseId, await phaseIdsOf(cat.SP!)), eq(phaseActions.actionKey, 'TRANSFER')));
-    expect(await transferRows(cat.SP!)).toHaveLength(0);
-    await seedLayanan();
-    const back = await transferRows(cat.SP!);
-    expect(back.map(r => [r.phaseId, r.allowedRoles, r.required]).sort()).toEqual(sp.map(r => [r.phaseId, r.allowedRoles, r.required]).sort());
-    expect(await transferRows(cat.SW!)).toEqual(swBefore);
+    try {
+      await db.delete(phaseActions).where(and(inArray(phaseActions.phaseId, await phaseIdsOf(cat.SP!)), eq(phaseActions.actionKey, 'TRANSFER')));
+      await seedLayanan();
+      expect(await transferRows(cat.SP!)).toHaveLength(0);
+    } finally {
+      await db.insert(phaseActions).values(sp);
+    }
   });
 
   it('hanya satu baris TRANSFER dihapus: tetap terhapus (pilihan admin)', async () => {

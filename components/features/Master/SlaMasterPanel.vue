@@ -1,5 +1,11 @@
 <template>
-  <div class="p-5 sm:p-6 space-y-8">
+  <div class="sla-master p-5 sm:p-6 space-y-8 min-w-0">
+    <label class="block text-sm font-semibold">Divisi Layanan
+      <select v-model="categoryId" :disabled="saving || loading" class="mt-1 w-full rounded border border-border bg-surface px-3" @change="fetchMaster">
+        <option v-for="category in store.categories" :key="category.id" :value="category.id">{{ category.name }}</option>
+      </select>
+    </label>
+    <p v-if="error" role="alert" class="text-sm text-red-700 dark:text-red-300">{{ error }}</p>
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h3 class="text-sm font-bold text-foreground">Master SLA</h3>
@@ -16,7 +22,8 @@
       </div>
     </div>
 
-    <div v-if="!draft" class="text-xs text-muted-foreground">Memuat...</div>
+    <div v-if="loading" role="status" class="text-xs text-muted-foreground">Memuat SLA...</div>
+    <div v-else-if="!draft" class="text-xs text-muted-foreground">Pilih Divisi Layanan untuk mengatur SLA.</div>
     <template v-else>
       <section class="space-y-3">
         <h4 class="text-xs font-bold text-foreground uppercase tracking-wider">Target per Prioritas</h4>
@@ -49,7 +56,7 @@
       <section class="space-y-3">
         <div>
           <h4 class="text-xs font-bold text-foreground uppercase tracking-wider">Parameter Jam Kerja</h4>
-          <p class="text-[11px] text-muted-foreground">Jam kerja berlaku Senin sampai Sabtu (WIB). Minggu tidak dihitung kecuali cakupan 24/7.</p>
+          <p class="text-[11px] text-muted-foreground">Parameter jam kerja berlaku global untuk semua Divisi Layanan. Jam kerja Senin sampai Sabtu (WIB). Minggu tidak dihitung kecuali cakupan 24/7.</p>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 max-w-3xl">
           <label class="text-xs font-semibold text-foreground">Jam Kerja per Hari
@@ -84,6 +91,9 @@ const { confirm } = useConfirmModal();
 const draft = ref<SlaMaster | null>(null);
 const snapshot = ref('');
 const saving = ref(false);
+const loading = ref(false);
+const categoryId = ref('');
+const error = ref('');
 
 const dirty = computed(() => !!draft.value && JSON.stringify(draft.value) !== snapshot.value);
 const riskPct = computed({
@@ -102,24 +112,48 @@ async function save() {
   if (!(await confirm('Simpan Master SLA', 'Perubahan langsung memengaruhi status SLA semua tiket (dihitung ulang saat ditampilkan).', 'Simpan'))) return;
   saving.value = true;
   try {
-    const res = await apiFetch<{ data: SlaMaster }>('/api/sla-master', { method: 'PUT', body: draft.value });
+    error.value = '';
+    const res = await apiFetch<{ data: SlaMaster }>('/api/sla-master', { method: 'PUT', body: { ...draft.value, category_id: categoryId.value } });
     current = res.data;
     store.slaMaster = res.data;
     load(res.data);
     toast('Master SLA tersimpan.', 'success');
   } catch (e: any) {
+    error.value = e?.data?.statusMessage || e.message || 'Gagal menyimpan master SLA.';
     toast(e?.data?.statusMessage || e?.message || 'Gagal menyimpan master SLA.', 'error', 6000);
   } finally {
     saving.value = false;
   }
 }
 
-onMounted(async () => {
+async function fetchMaster() {
+  loading.value = true; error.value = ''; draft.value = null; current = null;
   try {
-    current = (await apiFetch<{ data: SlaMaster }>('/api/sla-master')).data;
+    current = (await apiFetch<{ data: SlaMaster }>(`/api/sla-master?category_id=${encodeURIComponent(categoryId.value)}`)).data;
     load(current);
   } catch (e: any) {
+    error.value = e?.data?.statusMessage || e.message || 'Gagal memuat master SLA.';
     toast(e?.data?.statusMessage || 'Gagal memuat master SLA.', 'error', 6000);
-  }
+  } finally { loading.value = false; }
+}
+onMounted(async () => {
+  try {
+    await store.reloadCategories();
+    categoryId.value = store.categories.find(c => c.code === 'SW')?.id || store.categories[0]?.id || '';
+    if (categoryId.value) await fetchMaster();
+  } catch (e: any) { error.value = e?.data?.statusMessage || e.message || 'Gagal memuat Divisi Layanan.'; }
 });
 </script>
+
+<style scoped>
+.sla-master button, .sla-master input, .sla-master select { min-height: 44px; }
+.sla-master :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+@media (max-width: 639px) {
+  .sla-master table, .sla-master tbody, .sla-master tr, .sla-master td { display: block; width: 100%; }
+  .sla-master thead { display: none; }
+  .sla-master td input, .sla-master td select { width: 100%; }
+  .sla-master td:nth-child(2)::before { content: 'Target respon (jam)'; display: block; margin-bottom: 4px; }
+  .sla-master td:nth-child(3)::before { content: 'Target resolusi (jam)'; display: block; margin-bottom: 4px; }
+  .sla-master td:nth-child(4)::before { content: 'Cakupan'; display: block; margin-bottom: 4px; }
+}
+</style>

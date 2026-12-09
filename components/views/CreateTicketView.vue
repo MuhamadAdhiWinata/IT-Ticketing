@@ -138,7 +138,7 @@
       </div>
 
       <!-- Aplikasi/Kendala & Modul Row -->
-      <div v-if="!profile.isProcurement || currentProjectKendala.length" :class="[currentSubmodules.length ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1', 'grid gap-4']">
+      <div v-if="currentProjectKendala.length" :class="[currentSubmodules.length ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1', 'grid gap-4']">
         <AppSelect
           v-model="projectKendala"
           :options="currentProjectKendala"
@@ -355,7 +355,7 @@ const emptyOptionGroups = computed(() => store.ticketFormOptionsCategoryId === c
   ? requiredOptionGroups.value.filter(group => !options(group).length) : []);
 const formReady = computed(() => !!selectedCategory.value && !store.ticketFormMasterLoading && !store.ticketFormMasterError
   && !store.ticketFormOptionsLoading && !store.ticketFormOptionsError && store.ticketFormOptionsCategoryId === categoryId.value
-  && !requesterChannelUnavailable.value && !emptyOptionGroups.value.length && (profile.value.isProcurement || !!currentProjectKendala.value.length));
+  && !requesterChannelUnavailable.value && !emptyOptionGroups.value.length);
 const behalfUserId = ref<string | null>(null);
 const isSaving = ref(false);
 
@@ -475,7 +475,7 @@ const handleSubmit = async () => {
   if (!formReady.value) return void missing('Pilih layanan aktif dan tunggu master selesai dimuat.');
   if (!options('UNIT').some(o => o.value === (pelaporIdentity.value?.unit || unit.value))) return void missing('Unit pelapor tidak tersedia pada layanan ini. Pilih unit aktif atau hubungi admin untuk memperbarui unit akun.');
   if (!options('CHANNEL').some(o => o.value === channel.value)) return void missing('Mohon pilih Kanal Asal.');
-  if ((!profile.value.isProcurement || currentProjectKendala.value.length) && !currentProjectKendala.value.includes(projectKendala.value)) {
+  if (currentProjectKendala.value.length && !currentProjectKendala.value.includes(projectKendala.value)) {
     return void missing(`Mohon pilih ${selectedCategory.value?.item_label || 'Aplikasi/Kendala'} yang tersedia.`);
   }
   if (submodule.value && !currentSubmodules.value.includes(submodule.value)) return void missing('Modul tidak tersedia. Pilih ulang modul.');
