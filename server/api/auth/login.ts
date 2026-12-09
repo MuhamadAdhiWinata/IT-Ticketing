@@ -18,7 +18,7 @@ export default defineEventHandler(async (event) => {
   const user = await db.query.users.findFirst({
     where: (u, { eq: e }) => e(u.email, email),
   });
-  if (!user) {
+  if (!user || user.id === 'USR-GUEST' || user.role === 'GUEST') {
     throw createError({ statusCode: 401, statusMessage: 'Invalid credentials' });
   }
 

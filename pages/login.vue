@@ -157,6 +157,7 @@
               <span v-else>Masuk</span>
             </button>
           </form>
+          <NuxtLink to="/buat-tiket" class="inline-flex items-center min-h-11 mt-3 px-2 text-sm font-semibold text-foreground underline focus-visible:ring-2 focus-visible:ring-primary">Buat tiket tanpa login</NuxtLink>
 
           <!-- PWA Install -->
           <PwaInstallButton />

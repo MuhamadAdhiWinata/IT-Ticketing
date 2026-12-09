@@ -23,3 +23,6 @@ export const localInputToIso = (v: string): string => new Date(v).toISOString();
 
 export const fmtLocal = (iso?: string | null): string =>
   iso ? new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : '-';
+
+// Terima "YYYY-MM-DD HH:MM:SS" (UTC dari DB) maupun ISO.
+export const fmtAnyUtc = (v?: string | null): string => fmtLocal(v && !v.includes('T') ? dbUtcToIso(v) : v);

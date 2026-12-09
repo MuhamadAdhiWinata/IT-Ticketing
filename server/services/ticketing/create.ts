@@ -1,7 +1,8 @@
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { initialPhase, initialPhaseLog } from '~/server/services/phases';
 import { db } from '~/server/database/client';
-import { auditLogs, categories, projectKendala, submodules, tickets, users } from '~/server/database/schema';
+import { auditLogs, categories, projectKendala, submodules, tickets, users, userLayanan } from '~/server/database/schema';
+import { createNotification } from '~/server/utils/notifications';
 import { CreateTicketSchema } from '~/server/utils/validate';
 import { generateTicketId, generateTicketNumber } from '~/server/utils/ticket-id';
 import { isIntakeRole } from '~/utils/roles';
@@ -11,7 +12,7 @@ import { type Actor, type DbExec, fail, getTicketRow, inTx, newId, nowTs, parse 
 
 // Dipakai POST /api/tickets dan tool MCP create_ticket: satu jalur validasi dan penulisan.
 // Mengembalikan ringkasan; pemanggil membaca detail lengkap setelah commit (getTicketById).
-export async function createTicket(actor: Actor, input: unknown, opts: { strict?: boolean; exec?: DbExec; referencedTicketId?: string } = {}) {
+export async function createTicket(actor: Actor, input: unknown, opts: { strict?: boolean; exec?: DbExec; referencedTicketId?: string; guest?: { name: string; contact: string; department: string; tokenHash: string } } = {}) {
   const v = parse(CreateTicketSchema, input);
   if (opts.referencedTicketId) await getTicketRow(db, opts.referencedTicketId);
   const [category] = await db.select().from(categories).where(eq(categories.id, v.category_id));
@@ -60,7 +61,7 @@ export async function createTicket(actor: Actor, input: unknown, opts: { strict?
   let createdByAdminId: string | null = null;
   if (v.behalfUserId && intake) {
     const behalf = (await db.select().from(users).where(eq(users.id, v.behalfUserId)))[0];
-    if (behalf) {
+    if (behalf && behalf.id !== 'USR-GUEST' && behalf.role !== 'GUEST') {
       requester = behalf;
       createdByAdminId = me.id;
     }
@@ -91,6 +92,9 @@ export async function createTicket(actor: Actor, input: unknown, opts: { strict?
       submodule: v.submodule || null,
       location: v.location?.trim() || '',
       priority: v.priority,
+      guestName: opts.guest?.name ?? null,
+      guestContact: opts.guest?.contact ?? null,
+      trackTokenHash: opts.guest?.tokenHash ?? null,
       unit,
       contact: v.contact,
       contactEmail: v.contact_email || null,
@@ -106,10 +110,10 @@ export async function createTicket(actor: Actor, input: unknown, opts: { strict?
       evidenceSteps: profile.requiresIncidentFields ? v.evidence_steps?.trim() || null : null,
       channel,
       createdBy: me.id,
-      createdByDept: requester.department,
+      createdByDept: opts.guest?.department ?? requester.department,
       createdByAdminId,
       requestedBy: requester.id,
-      requestedByDept: requester.department,
+      requestedByDept: opts.guest?.department ?? requester.department,
       assignedTo: null,
       referencedTicketId: opts.referencedTicketId ?? null,
       createdAt: ts,
@@ -137,6 +141,13 @@ export async function createTicket(actor: Actor, input: unknown, opts: { strict?
       });
     }
 
+    if (shouldIssue) {
+      const admins = await tx.select({ id: userLayanan.userId }).from(userLayanan).where(and(eq(userLayanan.categoryId, category.id), eq(userLayanan.isAdmin, 1)));
+      const pms = await tx.select({ id: users.id }).from(users).where(eq(users.role, 'PM'));
+      for (const userId of new Set([...admins, ...pms].map(u => u.id))) {
+        await createNotification({ userId, ticketId: id, type: 'NEW_TICKET', title: 'Tiket baru', message: `${ticketNumber}: ${v.title}` }, tx);
+      }
+    }
     return {
       id, ticket_number: ticketNumber, external_ref: v.external_ref || null, issued: shouldIssue,
       requested_by: requester.id, requested_by_name: requester.name, created_by: me.id, unit, channel,

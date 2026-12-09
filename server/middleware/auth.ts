@@ -3,6 +3,7 @@ import { getDutyState } from '~/server/services/duty';
 import { createError } from 'h3';
 
 const PUBLIC_PATHS = [
+  '/api/public/',
   '/api/auth/login',
   '/api/auth/logout',
 ];
