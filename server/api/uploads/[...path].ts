@@ -19,7 +19,8 @@ const MIME_TYPES: Record<string, string> = {
   mp4: 'video/mp4', mp3: 'audio/mpeg',
 };
 
-const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'ico']);
+// SVG bisa memuat skrip: tidak pernah inline.
+const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'ico']);
 
 export default async function handler(event: any) {
   await requireAuth(event);
@@ -37,6 +38,8 @@ export default async function handler(event: any) {
   setHeader(event, 'Content-Type', contentType);
   setHeader(event, 'Content-Disposition', isImage ? `inline; filename="${fileName}"` : `attachment; filename="${fileName}"`);
   setHeader(event, 'Content-Length', obj.size);
+  setHeader(event, 'X-Content-Type-Options', 'nosniff');
+  setHeader(event, 'Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'");
 
   return obj.data;
 }

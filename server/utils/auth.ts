@@ -34,7 +34,7 @@ export async function getUserFromToken(event: any): Promise<any> {
     const user = await db.query.users.findFirst({
       where: (u: any, { eq: e }: any) => e(u.id, payload.sub),
     });
-    return user || null;
+    return user && user.id !== 'USR-GUEST' && user.role !== 'GUEST' ? user : null;
   } catch {
     return null;
   }

@@ -9,6 +9,7 @@ import { seedRbac } from '../services/rbac';
 import { seedSlaMaster } from '../services/sla-master';
 import { seedOptionMaster } from '../services/option-master';
 import { seedLayanan, seedPhaseHistory } from '../services/layanan-seed';
+import { ensureGuestUser } from '../services/guest-user';
 import {
   companies, divisions, users, companySettings, projectKendala, submodules, vendors,
   tickets, ticketMembers, worklogs, comments, internalNotes, files, worklogFiles, commentFiles,
@@ -771,6 +772,7 @@ console.log('='.repeat(50));
 await cleanup();
 await seedRbac();
 const layananIds = await seedLayanan();
+await ensureGuestUser();
 await seedSlaMaster();
 await seedOptionMaster();
 const hash = await bcrypt.hash('password123', 10);

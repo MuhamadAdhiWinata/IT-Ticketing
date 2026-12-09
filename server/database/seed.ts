@@ -12,6 +12,7 @@ import {
 import { seedSlaMaster } from '../services/sla-master';
 import { seedOptionMaster } from '../services/option-master';
 import { seedLayanan, seedPhaseHistory } from '../services/layanan-seed';
+import { ensureGuestUser } from '../services/guest-user';
 import { LAYANAN_PRESETS } from '../../utils/phaseSpec';
 
 function ts(date: string, time = '09:00:00'): string {
@@ -61,6 +62,7 @@ async function seedLayananDanSla() {
   console.log('[SEED] Seeding categories...');
   // Divisi Layanan + fase + aksi, lalu target SLA per divisi.
   await seedLayanan();
+  await ensureGuestUser();
   await seedSlaMaster();
   await seedOptionMaster();
   console.log('[SEED] 3 categories (Divisi Layanan) berhasil.');

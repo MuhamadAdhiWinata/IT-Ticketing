@@ -379,3 +379,34 @@ export interface OptionItem { value: string; label: string; is_active: boolean; 
 export type OptionMap = Record<string, OptionItem[]>;
 export interface OptionEditorData { options: OptionMap; overrides: OptionGroupKey[] }
 export type WorkOwnershipFilter = 'ALL' | 'MINE';
+export interface GuestTicketCard {
+  number: string;
+  title: string;
+  created_at: string;
+  track_url: string;
+}
+
+export interface GuestTicketStatus {
+  number: string;
+  title: string;
+  layanan: string;
+  phase: { name: string; is_final: boolean };
+  outcome: string | null;
+  created_at: string;
+  phase_log: { name: string; entered_at: string; left_at: string | null }[];
+}
+
+export interface GuestFormMaster {
+  divisions: { id: string; name: string }[];
+  categories: {
+    id: string;
+    name: string;
+    code: string | null;
+    item_label: string | null;
+    require_location: boolean;
+    profile: { isProcurement: boolean; requiresExpectedBehavior: boolean; requiresIncidentFields: boolean };
+    options: Record<string, { value: string; label: string }[]>;
+    applications: { name: string; modules: string[] }[];
+  }[];
+}
+

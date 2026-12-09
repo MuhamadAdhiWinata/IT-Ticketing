@@ -1,4 +1,4 @@
-import { eq, like, or } from 'drizzle-orm';
+import { eq, like, or, ne } from 'drizzle-orm';
 import { db } from '~/server/database/client';
 import { users } from '~/server/database/schema';
 import { successResponse, errorResponse } from '~/server/utils/response';
@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
 
   if (method === 'GET') {
     const query = getQuery(event);
-    const conditions: any[] = [];
+    const conditions: any[] = [ne(users.id, 'USR-GUEST')];
 
     if (query.role) {
       conditions.push(eq(users.role, query.role as string));

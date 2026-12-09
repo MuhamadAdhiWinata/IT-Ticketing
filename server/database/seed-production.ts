@@ -11,6 +11,7 @@ import { seedRbac } from '../services/rbac';
 import { seedSlaMaster } from '../services/sla-master';
 import { seedOptionMaster } from '../services/option-master';
 import { seedLayanan } from '../services/layanan-seed';
+import { ensureGuestUser } from '../services/guest-user';
 import { importDataset } from '../services/import';
 import { IMPORT_DATASETS } from '../../utils/importSpec';
 import { users, userPreferences, companySettings } from './schema';
@@ -48,6 +49,7 @@ console.log("[SEED:PROD] company_settings 'default' siap.");
 
 // Nama lama 'IT Programmer' / 'Support IT' dipertahankan (kode lama masih mencocokkan nama); code SW/SP/PD jadi pengenal baru.
 await seedLayanan();
+await ensureGuestUser();
 console.log('[SEED:PROD] Divisi Layanan (Software, Support, Pengadaan), fase, dan aksi siap.');
 
 await seedRbac();

@@ -113,7 +113,7 @@ export function serializeTicket(t: any) {
     phase_log: phaseLog.map(p => ({ phase_id: p.phaseId, phase_name: p.phaseName, entered_at: p.enteredAt, left_at: p.leftAt })),
 
     created_by: t.createdBy,
-    created_by_name: t.creator?.name || t.createdByName || '',
+    created_by_name: t.guestName || t.creator?.name || t.createdByName || '',
     created_by_dept: t.createdByDept,
     created_by_company: t.creator?.companyName || '',
     created_by_division: t.creator?.divisionName || '',
@@ -121,7 +121,7 @@ export function serializeTicket(t: any) {
     created_by_admin_name: t.createdByAdminName ?? null,
 
     requestedBy: t.requestedBy,
-    requestedByName: t.requester?.name || t.requestedByName || '',
+    requestedByName: t.guestName || t.requester?.name || t.requestedByName || '',
     requestedByDept: t.requestedByDept,
     requested_by_company: t.requester?.companyName || '',
     requested_by_division: t.requester?.divisionName || '',
