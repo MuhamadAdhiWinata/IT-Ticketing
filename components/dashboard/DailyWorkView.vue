@@ -60,7 +60,7 @@
               :key="preset.id"
               @click="applyPreset(preset.id)"
               :class="[
-                'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border shrink-0',
+                'min-h-10 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all border shrink-0',
                 activePreset === preset.id
                   ? 'bg-primary text-primary-foreground border-primary shadow-xs'
                   : 'bg-muted text-foreground border-border hover:bg-muted'
@@ -236,7 +236,7 @@
                 </span>
                 <button
                   @click="store.openTicketDetail(item.ticket.id)"
-                  class="text-primary hover:underline font-bold transition-all"
+                  class="min-h-10 px-1 text-primary hover:underline font-bold transition-all"
                 >
                   Lihat Tiket &rarr;
                 </button>

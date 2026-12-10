@@ -12,7 +12,7 @@
       v-if="canInstall"
       type="button"
       @click="install"
-      class="w-full py-2.5 rounded-xl text-xs font-bold border border-border bg-surface text-foreground hover:bg-muted transition-colors flex items-center justify-center gap-2"
+      class="w-full min-h-11 py-2.5 rounded-xl text-xs font-bold border border-border bg-surface text-foreground hover:bg-muted transition-colors flex items-center justify-center gap-2"
     >
       <Download class="w-4 h-4" />
       <span>Install Aplikasi</span>
@@ -23,7 +23,7 @@
       v-else-if="isIOS"
       type="button"
       @click="openIOSInstructions"
-      class="w-full py-2.5 rounded-xl text-xs font-bold border border-border bg-surface text-foreground hover:bg-muted transition-colors flex items-center justify-center gap-2"
+      class="w-full min-h-11 py-2.5 rounded-xl text-xs font-bold border border-border bg-surface text-foreground hover:bg-muted transition-colors flex items-center justify-center gap-2"
     >
       <Download class="w-4 h-4" />
       <span>Cara Install Aplikasi</span>

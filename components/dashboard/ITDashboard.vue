@@ -48,10 +48,6 @@
     <div class="bg-surface rounded-lg border border-border p-4 shadow-xs space-y-3">
       <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div class="space-y-1">
-          <div class="inline-flex items-center gap-1.5 text-xs font-semibold text-primary bg-primary/5 px-2 py-0.5 rounded-md border border-primary/15">
-            <LayoutGrid class="w-3.5 h-3.5" />
-            <span>IT Helpdesk Dashboard</span>
-          </div>
           <h1 class="text-xl font-bold text-foreground">IT Helpdesk Dashboard</h1>
           <p class="text-xs text-muted-foreground">Monitoring & Distribusi Penanganan Tiket IT</p>
         </div>
@@ -61,7 +57,7 @@
           <button
             @click="showActivity = !showActivity"
             :class="[
-              'px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 border',
+              'min-h-10 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all flex items-center gap-1.5 border',
               showActivity
                 ? 'bg-primary/10 text-primary border-primary/20'
                 : 'bg-surface text-muted-foreground border-border hover:bg-muted'
@@ -81,7 +77,7 @@
               :key="mode.id"
               @click="viewMode = mode.id"
               :class="[
-                'px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5',
+                'min-h-9 px-3 py-1.5 rounded-md text-xs font-semibold transition-all flex items-center gap-1.5',
                 viewMode === mode.id
                   ? 'bg-surface shadow-xs text-primary font-bold'
                   : 'text-muted-foreground hover:text-foreground',
@@ -95,28 +91,30 @@
       </div>
 
       <!-- Filters -->
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-3 border-t border-border">
-        <div class="relative md:col-span-1">
-          <input
-            v-model="searchQuery"
-            type="text"
-            placeholder="Cari Tiket, Pelapor, atau Judul..."
-            class="w-full pl-9 pr-3 py-2 rounded-lg border border-border bg-surface text-xs font-medium text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors"
-          />
-          <Search class="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+      <div class="pt-3 border-t border-border space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <div class="sm:col-span-2 md:col-span-1">
+            <label for="dashboard-search" class="block text-xs font-semibold text-foreground mb-1.5">Cari</label>
+            <div class="relative">
+              <Search class="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                id="dashboard-search"
+                v-model="searchQuery"
+                type="search"
+                placeholder="ID tiket, pelapor, atau judul"
+                class="w-full min-h-10 pl-9 pr-3 py-2 rounded-lg border border-border bg-surface text-xs font-medium leading-none text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-colors"
+              />
+            </div>
+          </div>
+          <AppSelect v-model="categoryFilter" :options="categoryOptions" label="Divisi Layanan" size="sm" />
+          <AppSelect v-model="workOwnershipFilter" :options="workOwnershipOptions" label="Cakupan Pekerjaan" size="sm" />
         </div>
-
-        <AppSelect v-model="categoryFilter" :options="categoryOptions" label="Divisi Layanan" size="sm" />
-        <label class="min-w-0 text-xs text-foreground">Cakupan pekerjaan
-          <select v-model="workOwnershipFilter" class="min-h-11 w-full rounded-lg border border-border bg-surface px-3 focus-visible:outline-2 focus-visible:outline-primary">
-            <option value="MINE">Pekerjaan saya</option>
-            <option value="ALL">Semua</option>
-          </select>
-        </label>
-        <AppSelect v-model="statusFilter" :options="statusOptions" size="sm" />
-        <AppSelect v-model="priorityFilter" :options="priorityOptions" size="sm" />
-        <AppSelect v-model="urgencyFilter" :options="urgencyOptions" size="sm" />
-        <AppSelect v-model="impactFilter" :options="impactOptions" size="sm" />
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+          <AppSelect v-model="statusFilter" :options="statusOptions" label="Status" size="sm" />
+          <AppSelect v-model="priorityFilter" :options="priorityOptions" label="Prioritas" size="sm" />
+          <AppSelect v-model="urgencyFilter" :options="urgencyOptions" label="Urgensi" size="sm" />
+          <AppSelect v-model="impactFilter" :options="impactOptions" label="Dampak" size="sm" />
+        </div>
       </div>
 
       <!-- Technician Workload Summary -->
@@ -156,7 +154,7 @@
         @dragleave="draggedOverCol === col.id && (draggedOverCol = null)"
         @drop="handleDrop($event, col.id)"
         :class="[
-          'p-3 rounded-lg border transition-colors space-y-3 min-h-[400px] w-[85vw] sm:w-[280px] shrink-0 snap-start',
+          'p-3 rounded-lg border transition-colors space-y-3 min-h-[400px] w-[85vw] sm:w-auto sm:flex-1 sm:min-w-[280px] shrink-0 snap-start',
           draggedOverCol === col.id ? 'border-primary ring-2 ring-primary/20 bg-primary/5' : 'bg-muted/40 border-border',
           draggedTicketId && !canDrop(col.id) ? 'opacity-60' : '',
         ]"
@@ -191,16 +189,14 @@
               draggedTicketId === t.id ? 'opacity-30 border-dashed border-primary' : '',
             ]"
           >
-            <div class="flex items-center justify-between text-[10px] font-semibold text-muted-foreground">
-              <span class="font-mono text-primary font-bold">{{ t.id }}</span>
-              <div class="flex items-center gap-1.5">
-                <div v-if="isSlaBreached(t)" class="flex items-center gap-0.5 text-red-600 animate-pulse" title="SLA Breached!">
-                  <AlertTriangle class="w-3 h-3" />
-                  <span class="font-bold">SLA</span>
-                </div>
-                <PriorityBadge :ticket="t" />
+            <div class="flex items-center justify-between gap-2 text-[10px] font-semibold text-muted-foreground">
+              <span class="font-mono text-primary font-bold whitespace-nowrap">{{ t.id }}</span>
+              <div v-if="isSlaBreached(t)" class="flex items-center gap-0.5 text-red-600 animate-pulse shrink-0" title="SLA Breached!">
+                <AlertTriangle class="w-3 h-3" />
+                <span class="font-bold">SLA</span>
               </div>
             </div>
+            <PriorityBadge :ticket="t" />
 
             <h3 class="text-xs font-bold text-foreground group-hover:text-primary transition-colors line-clamp-2">
               {{ t.title }}
@@ -246,7 +242,7 @@
               class="hover:bg-muted/50 transition-colors cursor-pointer"
             >
               <td class="px-4 py-3">
-                <span class="font-mono font-bold text-primary">{{ t.id }}</span>
+                <span class="font-mono font-bold text-primary whitespace-nowrap">{{ t.id }}</span>
                 <div class="mt-0.5">
                   <PriorityBadge :ticket="t" />
                 </div>
@@ -313,7 +309,11 @@ const isSlaBreached = (t: Ticket) =>
   !!t.sla && (t.sla.response_status === 'BREACHED' || t.sla.resolution_status === 'BREACHED') && !t.phase?.is_final;
 
 const appStore = useAppStore();
-const workOwnershipFilter = computed({ get: () => appStore.workOwnershipFilter, set: value => appStore.setWorkOwnershipFilter(value) });
+const workOwnershipFilter = computed({ get: () => appStore.workOwnershipFilter, set: value => appStore.setWorkOwnershipFilter(value as typeof appStore.workOwnershipFilter) });
+const workOwnershipOptions = [
+  { value: 'MINE', label: 'Pekerjaan saya' },
+  { value: 'ALL', label: 'Semua' },
+];
 
 const props = withDefaults(defineProps<{
   tickets: Ticket[];

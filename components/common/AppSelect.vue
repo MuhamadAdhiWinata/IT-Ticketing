@@ -7,7 +7,7 @@
       @click="toggleOpen"
       :class="[
         'w-full rounded-lg border border-border bg-surface text-foreground focus:outline-none focus:ring-2 focus:ring-primary focus:border-primary transition-all flex items-center justify-between',
-        size === 'sm' ? 'px-3 py-1.5 text-xs' : 'px-3 py-2.5 text-xs',
+        size === 'sm' ? 'min-h-10 px-3 py-2 text-xs' : 'px-3 py-2.5 text-xs',
       ]"
       :aria-haspopup="true"
       :aria-expanded="isOpen"

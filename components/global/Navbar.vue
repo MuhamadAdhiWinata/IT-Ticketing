@@ -28,7 +28,7 @@
 
       <RefreshButton mode="all" />
 
-      <UiButton size="sm" class="min-h-11 min-w-11 md:min-h-0 md:min-w-0" @click="store.openCreateTicket()">
+      <UiButton size="sm" class="min-h-11 min-w-11 md:min-h-10 md:min-w-0" @click="store.openCreateTicket()">
         <PlusCircle class="w-4 h-4" />
         <span class="hidden sm:inline">Buat Tiket</span>
       </UiButton>

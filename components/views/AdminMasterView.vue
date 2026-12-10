@@ -31,7 +31,7 @@
       <div class="flex flex-wrap border-b border-border bg-muted p-2 gap-2">
         <button
           @click="activeTab = 'CATEGORIES'"
-          class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
+          class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
           :class="activeTab === 'CATEGORIES' ? 'bg-surface text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
         >
           <FolderTree class="w-4 h-4" />
@@ -42,7 +42,7 @@
 
         <button
           @click="activeTab = 'PRIORITIES'"
-          class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
+          class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
           :class="activeTab === 'PRIORITIES' ? 'bg-surface text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
         >
           <AlertCircle class="w-4 h-4" />
@@ -51,7 +51,7 @@
 
         <button
           @click="activeTab = 'SLA'"
-          class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
+          class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
           :class="activeTab === 'SLA' ? 'bg-surface text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
         >
           <Clock class="w-4 h-4" />
@@ -60,7 +60,7 @@
 
         <button
           @click="activeTab = 'ORG'"
-          class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
+          class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
           :class="activeTab === 'ORG' ? 'bg-surface text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
         >
           <Building2 class="w-4 h-4" />
@@ -69,7 +69,7 @@
 
         <button
           @click="activeTab = 'USERS'"
-          class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
+          class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
           :class="activeTab === 'USERS' ? 'bg-surface text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
         >
           <Users class="w-4 h-4" />
@@ -79,7 +79,7 @@
         <button
           v-if="canImport"
           @click="activeTab = 'IMPORT'"
-          class="px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
+          class="min-h-10 px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2"
           :class="activeTab === 'IMPORT' ? 'bg-surface text-primary shadow-xs' : 'text-muted-foreground hover:text-foreground'"
         >
           <FileSpreadsheet class="w-4 h-4" />
