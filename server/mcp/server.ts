@@ -158,7 +158,7 @@ export function buildMcpServer(actor: Actor) {
         reference_no: z.string().optional(),
         notes: z.string().optional(),
       }).optional().describe('Wajib untuk DELEGATE'),
-      solution: z.object({ type: z.string(), summary: z.string(), odoo_task_url: z.string().optional(), tech_debt_url: z.string().optional() }).optional(),
+      solution: z.object({ type: z.string().optional(), summary: z.string(), odoo_task_url: z.string().optional(), tech_debt_url: z.string().optional() }).optional(),
       idempotencyKey: idem,
     },
     a => idempotent('run_ticket_action', a, tx => runTicketAction(actor, { ...a, ticketId: a.ticket_id, fromPhase: a.from_phase }, tx)), { write: true, destructive: true });

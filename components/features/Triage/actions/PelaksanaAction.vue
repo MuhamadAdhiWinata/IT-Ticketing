@@ -1,7 +1,5 @@
 <template>
   <div class="flex flex-wrap gap-2 items-center">
-    <p v-if="!ticket.assignedTo" class="w-full text-xs text-muted-foreground">Belum ada Pelaksana.</p>
-    <p v-else class="w-full text-xs text-muted-foreground">Pelaksana utama: {{ ticket.assignedToName || store.allUsers.find(user => user.id === ticket.assignedTo)?.name || 'Nama belum tersedia' }}</p>
     <button v-if="claim && !ticket.assignedTo" :disabled="busy" class="min-h-11 px-4 rounded-lg bg-primary text-primary-foreground text-xs" @click="run('assignee', { userId: store.currentUser!.id })">Ambil Tiket</button>
     <button v-if="claim && ticket.assignedTo && !permissions.is_assignee && !permissions.is_member" :disabled="busy" class="min-h-11 px-4 rounded-lg border border-border text-xs" @click="run('members', { userIds: [store.currentUser!.id] })">Gabung sebagai Pelaksana</button>
     <button v-if="assign" :disabled="busy" class="min-h-11 px-4 rounded-lg border border-border text-xs" @click="pickerOpen = true">{{ ticket.assignedTo ? 'Atur Anggota Pendukung' : 'Atur Pelaksana' }}</button>

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { eq, count } from 'drizzle-orm';
-import { tickets, worklogs, auditLogs, vendors, files as filesTbl } from '~/server/database/schema';
+import { categories, tickets, worklogs, auditLogs, vendors, files as filesTbl } from '~/server/database/schema';
+import { getFormProfile } from '~/utils/formProfile';
 import { createNotification } from '~/server/utils/notifications';
 import { assertCan, enterPhase, finalPhase, getPhases, lastWorkPhase, nextPhase, phaseOf } from '~/server/services/phases';
 import {
@@ -35,7 +36,7 @@ const DelegationSchema = z.object({
 const urlField = z.string().trim().max(500).refine(u => /^https?:\/\/\S+$/i.test(u), 'harus URL http(s)');
 
 const SolutionSchema = z.object({
-  type: z.enum(values(SOLUTION_TYPES)),
+  type: z.enum(values(SOLUTION_TYPES)).optional(), // Pengadaan tanpa Jenis Solusi
   summary: z.string().trim().min(1).max(5000),
   odoo_task_url: urlField.optional(),
   tech_debt_url: urlField.optional(),
@@ -116,7 +117,11 @@ export async function runTicketAction(
         if (t.outcome !== 'Dialihkan') patch.outcome = 'Ditutup';
       } else destination = await finalPhase(phase.categoryId);
       if (v.solution) {
-        patch.solutionType = v.solution.type;
+        if (!v.solution.type) {
+          const [c] = await tx.select({ code: categories.code }).from(categories).where(eq(categories.id, t.categoryId ?? ''));
+          if (!getFormProfile(c?.code).isProcurement) fail(400, 'solution.type: wajib diisi');
+        }
+        patch.solutionType = v.solution.type ?? null;
         patch.resolutionSummary = v.solution.summary;
         if (v.solution.odoo_task_url) patch.odooTaskUrl = v.solution.odoo_task_url;
         patch.techDebtUrl = v.solution.tech_debt_url ?? null;
