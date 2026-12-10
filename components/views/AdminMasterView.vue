@@ -204,9 +204,9 @@
           </div>
 
           <!-- Filter Aplikasi/Kendala Induk + Search -->
-          <div class="flex items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
             <span class="font-bold text-foreground shrink-0">Filter Aplikasi/Kendala:</span>
-            <div class="min-w-[200px] flex-1">
+            <div class="w-full min-w-0 sm:min-w-[200px] sm:w-auto flex-1">
               <AppSelect
                 v-model="selectedProjectKendalaFilter"
                 :options="projectKendalaFilterOptions"
@@ -215,7 +215,7 @@
                 searchPlaceholder="Cari Aplikasi/Kendala..."
               />
             </div>
-            <div class="min-w-[200px] flex-1">
+            <div class="w-full min-w-0 sm:min-w-[200px] sm:w-auto flex-1">
               <input
                 v-model="submoduleSearch"
                 type="text"
@@ -381,9 +381,9 @@
 
           <template v-else>
             <!-- Filter Perusahaan Induk -->
-            <div class="flex items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
               <span class="font-bold text-foreground shrink-0">Filter Perusahaan:</span>
-              <div class="min-w-[200px] flex-1">
+              <div class="w-full min-w-0 sm:min-w-[200px] sm:w-auto flex-1">
                 <AppSelect
                   v-model="selectedDivisionCompanyFilter"
                   :options="divisionCompanyFilterOptions"
