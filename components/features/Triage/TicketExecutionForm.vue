@@ -70,8 +70,10 @@ watch(() => props.ticket.id, () => Object.assign(ef, fromTicket()));
 const saved = computed(() => Object.values(fromTicket()).some(Boolean));
 // Pengadaan tidak punya Jenis Solusi/Utang Teknis; cukup ringkasan hasil.
 const isProcurement = computed(() => getFormProfile(store.categories.find(c => c.id === props.ticket.category_id)?.code).isProcurement);
-const solutionReady = computed(() => (isProcurement.value || !!ef.solution_type) && !!ef.resolution_summary.trim()
-  && (ef.solution_type !== 'SEMENTARA' || !!ef.tech_debt_url.trim()));
+// Jenis Solusi lama pada tiket PD diabaikan karena kolomnya tidak tampil.
+const solutionType = computed(() => isProcurement.value ? '' : ef.solution_type);
+const solutionReady = computed(() => (isProcurement.value || !!solutionType.value) && !!ef.resolution_summary.trim()
+  && (solutionType.value !== 'SEMENTARA' || !!ef.tech_debt_url.trim()));
 const dirty = computed(() => JSON.stringify(ef) !== JSON.stringify(fromTicket()));
 
 async function submit(waiting = false, finish = false) {
@@ -80,9 +82,9 @@ async function submit(waiting = false, finish = false) {
   try {
     if (finish) {
       await store.runTicketAction(props.ticket.id, 'FINISH', { solution: {
-        ...(ef.solution_type ? { type: ef.solution_type } : {}), summary: ef.resolution_summary.trim(),
+        ...(solutionType.value ? { type: solutionType.value } : {}), summary: ef.resolution_summary.trim(),
         ...(ef.odoo_task_url.trim() ? { odoo_task_url: ef.odoo_task_url.trim() } : {}),
-        ...(ef.solution_type === 'SEMENTARA' ? { tech_debt_url: ef.tech_debt_url.trim() } : {}),
+        ...(solutionType.value === 'SEMENTARA' ? { tech_debt_url: ef.tech_debt_url.trim() } : {}),
       } });
       toast('Pekerjaan selesai.', 'success');
       return;
@@ -94,9 +96,9 @@ async function submit(waiting = false, finish = false) {
         ...(props.editable ? {
         blocked_by: ef.blocked_by || null,
         odoo_task_url: ef.odoo_task_url.trim() || null,
-        solution_type: ef.solution_type || null,
+        solution_type: solutionType.value || null,
         resolution_summary: ef.resolution_summary.trim() || null,
-        tech_debt_url: ef.solution_type === 'SEMENTARA' ? ef.tech_debt_url.trim() || null : null,
+        tech_debt_url: solutionType.value === 'SEMENTARA' ? ef.tech_debt_url.trim() || null : null,
         } : {}),
         ...(waiting ? { waiting: true } : {}),
         ...(finish ? { finish: true } : {}),
