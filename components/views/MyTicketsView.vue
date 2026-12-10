@@ -60,6 +60,10 @@
     </div>
 
     <!-- Table -->
+    <div v-else-if="store.myTicketsError" class="bg-surface rounded-lg border border-border p-8 text-xs space-y-3" role="alert">
+      <p>{{ store.myTicketsError }}</p>
+      <button type="button" class="min-h-11 px-3 rounded-lg border border-border" @click="load">Muat ulang</button>
+    </div>
     <div v-else class="bg-surface rounded-lg border border-border shadow-xs overflow-x-auto custom-scrollbar">
       <table class="w-full text-left border-collapse text-xs">
         <thead>

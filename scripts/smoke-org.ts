@@ -145,7 +145,7 @@ async function main() {
 
   const ticket = await req('/api/tickets', 'POST', {
     title: 'Smoke test tiket', description: 'Uji identitas pelapor',
-    category: 'IT Programmer', project_kendala: 'Development Aplikasi / Sistem Baru',
+    category: 'Software', project_kendala: 'Development Aplikasi / Sistem Baru',
     priority: 'LOW', shouldIssue: false,
   });
   check('POST /api/tickets sukses', ticket.status === 200 && !!ticket.data?.data?.id, ticket.status === 200 ? ticket.data?.data?.id : ticket);

@@ -9,7 +9,7 @@
     </div>
 
     <div class="grid gap-4 md:grid-cols-[minmax(0,320px)_1fr] items-end">
-      <AppSelect v-model="dataset" label="Jenis data" :options="options" />
+      <AppSelect v-model="dataset" label="Jenis data" :options="options" :disabled="busy" />
       <div class="flex flex-wrap gap-2">
         <button type="button" class="px-3.5 py-2 rounded-xl border border-border text-xs font-bold flex items-center gap-1.5 hover:bg-muted" @click="download('template')">
           <Download class="w-4 h-4" /> Unduh Template
@@ -81,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 import { Download, Upload } from 'lucide-vue-next';
 import AppSelect from '~/components/common/AppSelect.vue';
 import { useToast } from '~/composables/useToast';
@@ -108,6 +108,11 @@ const fileInput = ref<HTMLInputElement | null>(null);
 const busy = ref(false);
 const mode = ref<'check' | 'import'>('check');
 const result = ref<ImportResult | null>(null);
+watch(dataset, () => {
+  csv.value = '';
+  result.value = null;
+  if (fileInput.value) fileInput.value.value = '';
+});
 
 function save(name: string, content: Blob) {
   const url = URL.createObjectURL(content);
@@ -131,8 +136,10 @@ async function download(kind: 'template' | 'export') {
 
 async function onFile(e: Event) {
   const f = (e.target as HTMLInputElement).files?.[0];
+  const selectedDataset = dataset.value;
   result.value = null;
-  csv.value = f ? await f.text() : '';
+  const text = f ? await f.text() : '';
+  if (dataset.value === selectedDataset) csv.value = text;
 }
 
 async function run(dryRun: boolean) {

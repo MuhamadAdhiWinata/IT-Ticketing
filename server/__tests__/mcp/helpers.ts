@@ -34,7 +34,7 @@ export async function seedTicket(opts: {
   const ts = '2026-10-01 08:00:00';
   const ids = await seedLayanan();
   const row = {
-    id, title: `Test ${id}`, description: 'desc', category: opts.category ?? 'Support IT', location: 'Lantai 1',
+    id, title: `Test ${id}`, description: 'desc', category: opts.category ?? 'Support', location: 'Lantai 1',
     priority: opts.priority ?? 'MEDIUM', ticketType: opts.ticketType ?? null,
     createdBy: requester.id, createdByDept: 'Test', requestedBy: requester.id, requestedByDept: 'Test',
     assignedTo: opts.assignedTo ?? null, createdAt: ts,

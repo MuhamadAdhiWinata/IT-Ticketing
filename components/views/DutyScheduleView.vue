@@ -57,9 +57,9 @@
               </td>
               <td class="px-4 py-2 text-muted-foreground max-w-xs whitespace-pre-line">{{ r.notes || '-' }}</td>
               <td v-if="canManage" class="px-4 py-2 text-right whitespace-nowrap space-x-1.5">
-                <UiButton v-if="r.status === 'ACTIVE'" size="xs" variant="secondary" @click="openSwap(r)">Ganti Petugas</UiButton>
-                <UiButton v-if="r.status === 'SCHEDULED' || r.status === 'ACTIVE'" size="xs" variant="secondary" @click="openEdit(r)">Ubah</UiButton>
-                <UiButton v-if="r.status === 'SCHEDULED' || r.status === 'ACTIVE'" size="xs" variant="danger" :loading="busyId === r.id" @click="cancel(r)">Batalkan</UiButton>
+                <UiButton v-if="r.status === 'ACTIVE'" size="xs" class="min-h-10" variant="secondary" @click="openSwap(r)">Ganti Petugas</UiButton>
+                <UiButton v-if="r.status === 'SCHEDULED' || r.status === 'ACTIVE'" size="xs" class="min-h-10" variant="secondary" @click="openEdit(r)">Ubah</UiButton>
+                <UiButton v-if="r.status === 'SCHEDULED' || r.status === 'ACTIVE'" size="xs" class="min-h-10" variant="danger" :loading="busyId === r.id" @click="cancel(r)">Batalkan</UiButton>
               </td>
             </tr>
           </tbody>
@@ -176,6 +176,7 @@ const busyId = ref('');
 const errMsg = (e: any, fallback: string) => e?.data?.statusMessage || e?.statusMessage || fallback;
 
 async function load() {
+  loading.value = true;
   try {
     const q = new URLSearchParams({ include_cancelled: showCancelled.value ? '1' : '0' });
     // Batas tanggal lokal dikirim sebagai ISO UTC.

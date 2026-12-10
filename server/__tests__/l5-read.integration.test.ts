@@ -45,7 +45,7 @@ it('API allowed-actions memerlukan login, menjaga izin baca, dan membawa phase_i
 });
 
 it('tahap proses memakai kunjungan, menolak fase terlewati tanpa kunjungan, menerima fase setelah kembali', async () => {
-  const id = await seedTicket({ category: 'IT Programmer', phase: 'Dikerjakan' });
+  const id = await seedTicket({ category: 'Software', phase: 'Dikerjakan' });
   let ticket = (await db.select().from(tickets).where(eq(tickets.id, id)))[0]!;
   const phases = await getPhases(ticket.categoryId!);
   await db.delete(ticketPhaseLog).where(eq(ticketPhaseLog.ticketId, id));

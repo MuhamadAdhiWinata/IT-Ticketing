@@ -14,7 +14,7 @@ afterAll(closeAll);
 const row = async (id: string) => (await db.select().from(tickets).where(eq(tickets.id, id)))[0]!;
 
 async function seedSw(opts: Parameters<typeof seedTicket>[0] = {}, over: Partial<typeof tickets.$inferInsert> = {}) {
-  const id = await seedTicket({ ...opts, category: 'IT Programmer' });
+  const id = await seedTicket({ ...opts, category: 'Software' });
   if (Object.keys(over).length) await db.update(tickets).set(over).where(eq(tickets.id, id));
   return id;
 }

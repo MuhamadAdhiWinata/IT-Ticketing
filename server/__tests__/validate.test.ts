@@ -54,7 +54,7 @@ describe('Validation', () => {
     it('accepts structural dropdown strings for dynamic masters', () => expect(err({ category_id: 'Custom', unit: 'CUSTOM', affected_scope: 'CUSTOM', work_status: 'CUSTOM', channel: 'CUSTOM' })).toBeNull());
     it('rejects missing service ID and legacy category name', () => {
       expect(err({ category_id: undefined })).not.toBeNull();
-      expect(err({ category: 'IT Programmer' })).not.toBeNull();
+      expect(err({ category: 'Software' })).not.toBeNull();
     });
     it('rejects invalid priority', () => expect(err({ priority: 'URGENT' })).not.toBeNull());
     it('validates phone digits, optional email, and attachment count', () => {

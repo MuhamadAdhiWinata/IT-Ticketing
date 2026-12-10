@@ -7,7 +7,7 @@
       </div>
       <h1 class="text-xl font-bold text-foreground">Hak Akses</h1>
       <p class="text-xs text-muted-foreground">
-        Atur peran, klaim (izin), dan menu sidebar. Perubahan berlaku untuk semua pengguna maksimal beberapa detik setelah disimpan. SYSTEM_ADMIN memiliki semua klaim sistem, tetapi bukan klaim operasional tiket (ticket.triage, ticket.duty): itu milik PM dan Duty Engineer.
+        Atur peran, klaim (izin), dan menu sidebar. Perubahan berlaku untuk semua pengguna maksimal beberapa detik setelah disimpan. SYSTEM_ADMIN memiliki semua klaim, termasuk aksi PM dan Duty Engineer.
       </p>
     </div>
 
@@ -53,6 +53,7 @@
                     <div class="text-[10px] font-mono text-muted-foreground">{{ p.key }}</div>
                   </td>
                   <td v-for="r in data.roles" :key="r.id" class="p-2 text-center">
+                    <label class="inline-flex min-h-11 min-w-11 items-center justify-center p-2">
                     <input
                       type="checkbox"
                       :aria-label="`${r.name}: ${p.key}`"
@@ -61,6 +62,7 @@
                       class="w-4 h-4 accent-primary"
                       @change="toggle(r.id, p.key)"
                     />
+                    </label>
                   </td>
                 </tr>
               </template>

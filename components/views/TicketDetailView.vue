@@ -16,8 +16,10 @@
           </h2>
           <p class="text-[11px] sm:text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span>Divisi Layanan: <strong class="text-foreground">{{ ticket.category }}</strong></span>
-            <span class=" text-muted-foreground/50 dark:text-slate-700">•</span>
-            <span v-if="ticket.location">Lokasi: <strong class="text-foreground">{{ ticket.location }}</strong></span>
+            <template v-if="ticket.location">
+              <span class="text-muted-foreground/50 dark:text-slate-700">•</span>
+              <span>Lokasi: <strong class="text-foreground">{{ ticket.location }}</strong></span>
+            </template>
           </p>
           <p class="text-[11px] sm:text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1">
             <span>Pelapor:</span>
@@ -32,8 +34,9 @@
       <!-- SLA & Status Header Grid -->
       <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div class="md:col-span-2 bg-muted/50 p-4 rounded-lg border border-border">
-          <span class="text-[10px] uppercase tracking-wider text-muted-foreground font-bold block mb-1">Yang Terjadi</span>
-          <p class="text-xs text-foreground whitespace-pre-line leading-relaxed">{{ ticket.description }}</p>
+          <span class="text-[10px] uppercase tracking-wider text-muted-foreground font-bold block mb-1">{{ isProcurement ? 'Catatan Kebutuhan' : 'Yang Terjadi' }}</span>
+          <div v-if="isProcurement" class="rich-text text-xs text-foreground leading-relaxed" v-html="toSafeHtml(ticket.description)" @click="onRichTextClick"></div>
+          <p v-else class="text-xs text-foreground whitespace-pre-line leading-relaxed">{{ ticket.description }}</p>
         </div>
 
         <div class="bg-muted/50 p-4 rounded-lg border border-border space-y-2">
@@ -407,6 +410,7 @@ import { useToast } from '~/composables/useToast';
 import RichTextEditor from '~/components/common/RichTextEditor.vue';
 import { toSafeHtml, isRichTextEmpty } from '~/utils/richText';
 import { SOLUTION_TYPES, labelOf } from '~/utils/ticketSpec';
+import { getFormProfile } from '~/utils/formProfile';
 import TicketTriagePanel from '~/components/features/Triage/TicketTriagePanel.vue';
 import PhaseStepper from '~/components/common/PhaseStepper.vue';
 
@@ -415,6 +419,7 @@ const { showError } = useModal();
 const { toast } = useToast();
 const isOpen = computed(() => store.activeView === 'ticket-detail');
 const ticket = computed(() => store.selectedTicket);
+const isProcurement = computed(() => getFormProfile(store.categories.find(c => c.id === ticket.value?.category_id)?.code).isProcurement);
 
 const requesterIdentityLabel = computed(() => {
   const t = ticket.value;

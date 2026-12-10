@@ -15,8 +15,12 @@
       </div>
     </div>
 
-    <div v-if="!draft" class="text-xs text-muted-foreground">Memuat...</div>
-    <template v-else>
+    <div v-if="loading" class="text-xs text-muted-foreground" role="status">Memuat master triase...</div>
+    <div v-else-if="loadError" class="text-xs space-y-2" role="alert">
+      <p>{{ loadError }}</p>
+      <button class="min-h-11 px-3 rounded-lg border border-border" @click="fetchMaster">Coba lagi</button>
+    </div>
+    <template v-else-if="draft">
       <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <section v-for="sec in sections" :key="sec.key" class="space-y-3">
           <div class="flex items-center justify-between">
@@ -147,6 +151,8 @@ const SLA_LEVEL = P_TO_PRIORITY as Record<string, string>;
 let seq = 0;
 const draft = ref<Draft | null>(null);
 const saving = ref(false);
+const loading = ref(false);
+const loadError = ref('');
 const snapshot = ref('');
 
 const toDraft = (m: TriageMaster): Draft => ({
@@ -207,8 +213,17 @@ async function save() {
   }
 }
 
-onMounted(async () => {
-  if (!store.triageMaster) await store.loadTriageMaster();
-  if (store.triageMaster) load(store.triageMaster);
-});
+async function fetchMaster() {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    store.triageMaster = (await apiFetch<{ data: TriageMaster }>('/api/triage-master')).data;
+    load(store.triageMaster);
+  } catch {
+    loadError.value = 'Master triase gagal dimuat.';
+  } finally {
+    loading.value = false;
+  }
+}
+onMounted(() => store.triageMaster ? load(store.triageMaster) : fetchMaster());
 </script>

@@ -4,12 +4,12 @@
     <p class="text-muted-foreground">Atur label, urutan, dan opsi aktif. Nilai terkunci dipakai kode; label dan status aktif tetap dapat diubah.</p>
     <div class="grid min-w-0 gap-4 sm:grid-cols-2">
       <label class="min-w-0 space-y-1">Grup opsi
-        <select v-model="group" :disabled="busy" class="control w-full">
+        <select :value="group" :disabled="busy" class="control w-full" @change="changeSelection($event, 'group')">
           <option v-for="(label, key) in groups" :key="key" :value="key">{{ label }}</option>
         </select>
       </label>
       <label class="min-w-0 space-y-1">Cakupan
-        <select v-model="categoryId" :disabled="busy" class="control w-full">
+        <select :value="categoryId" :disabled="busy" class="control w-full" @change="changeSelection($event, 'category')">
           <option value="">Global</option>
           <option v-for="category in store.categories" :key="category.id" :value="category.id">{{ category.name }}</option>
         </select>
@@ -71,7 +71,18 @@ const loaded = ref(false);
 const busy = computed(() => loading.value || saving.value);
 const error = ref('');
 const message = ref('');
+const snapshot = ref('');
 let request = 0;
+
+function changeSelection(event: Event, field: 'group' | 'category') {
+  const select = event.target as HTMLSelectElement;
+  if (loaded.value && JSON.stringify(rows.value) !== snapshot.value && !window.confirm('Perubahan belum disimpan. Buang perubahan dan pindah pilihan?')) {
+    select.value = field === 'group' ? group.value : categoryId.value;
+    return;
+  }
+  if (field === 'group') group.value = select.value as OptionGroupKey;
+  else categoryId.value = select.value;
+}
 
 async function load() {
   const id = ++request;
@@ -82,6 +93,7 @@ async function load() {
     const result = await apiFetch<{ data: OptionEditorData }>(`/api/options?editor=1&category_id=${encodeURIComponent(categoryId.value)}`);
     if (id !== request) return;
     rows.value = (result.data.options[group.value] ?? []).map(row => ({ ...row }));
+    snapshot.value = JSON.stringify(rows.value);
     overrides.value = result.data.overrides;
     loaded.value = true;
   } catch (e: any) {

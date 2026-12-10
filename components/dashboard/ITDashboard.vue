@@ -92,8 +92,8 @@
 
       <!-- Filters -->
       <div class="pt-3 border-t border-border space-y-3">
-        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
-          <div class="sm:col-span-2 md:col-span-1">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-3 items-end">
+          <div class="sm:col-span-2 lg:col-span-1">
             <label for="dashboard-search" class="block text-xs font-semibold text-foreground mb-1.5">Cari</label>
             <div class="relative">
               <Search class="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -108,12 +108,40 @@
           </div>
           <AppSelect v-model="categoryFilter" :options="categoryOptions" label="Divisi Layanan" size="sm" />
           <AppSelect v-model="workOwnershipFilter" :options="workOwnershipOptions" label="Cakupan Pekerjaan" size="sm" />
+          <button
+            type="button"
+            aria-controls="dashboard-more-filters"
+            :aria-expanded="showMoreFilters"
+            @click="showMoreFilters = !showMoreFilters"
+            :class="[
+              'min-h-10 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors',
+              showMoreFilters || activeMoreFilters.length ? 'bg-primary/10 text-primary border-primary/20' : 'bg-surface text-muted-foreground border-border hover:bg-muted',
+            ]"
+          >
+            <SlidersHorizontal class="w-3.5 h-3.5" />
+            <span>Filter lain</span>
+            <span v-if="activeMoreFilters.length" class="px-1.5 rounded-full bg-primary text-primary-foreground text-[10px] font-bold">{{ activeMoreFilters.length }}</span>
+            <ChevronDown class="w-3.5 h-3.5 transition-transform" :class="showMoreFilters && 'rotate-180'" />
+          </button>
         </div>
-        <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div v-show="showMoreFilters" id="dashboard-more-filters" class="grid grid-cols-2 md:grid-cols-4 gap-3 p-3 rounded-lg bg-muted/40 border border-border">
           <AppSelect v-model="statusFilter" :options="statusOptions" label="Status" size="sm" />
           <AppSelect v-model="priorityFilter" :options="priorityOptions" label="Prioritas" size="sm" />
           <AppSelect v-model="urgencyFilter" :options="urgencyOptions" label="Urgensi" size="sm" />
           <AppSelect v-model="impactFilter" :options="impactOptions" label="Dampak" size="sm" />
+        </div>
+        <div v-if="activeMoreFilters.length" class="flex flex-wrap items-center gap-2">
+          <button
+            v-for="f in activeMoreFilters"
+            :key="f.key"
+            type="button"
+            @click="f.clear()"
+            :aria-label="`Hapus filter ${f.label}: ${f.value}`"
+            class="min-h-9 inline-flex items-center gap-1 px-3 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold hover:bg-primary/15"
+          >
+            {{ f.label }}: {{ f.value }} <X class="w-3 h-3" />
+          </button>
+          <button type="button" @click="resetMoreFilters" class="min-h-9 px-2 text-[11px] font-semibold text-muted-foreground underline hover:text-foreground">Reset semua</button>
         </div>
       </div>
 
@@ -141,6 +169,20 @@
         <TicketIncomingLog @selectTicket="(id) => onSelectTicket({ id } as Ticket)" />
       </div>
     </Transition>
+
+    <div role="group" aria-label="Status cepat" class="flex flex-wrap gap-1.5">
+      <button
+        v-for="s in quickStates"
+        :key="s.value"
+        type="button"
+        :aria-pressed="statusFilter === s.value"
+        @click="statusFilter = s.value"
+        :class="[
+          'min-h-9 px-3 rounded-full border text-xs font-semibold transition-colors',
+          statusFilter === s.value ? 'bg-primary text-primary-foreground border-primary' : 'bg-surface text-muted-foreground border-border hover:bg-muted',
+        ]"
+      >{{ s.label }}</button>
+    </div>
 
     <!-- Kanban -->
     <div
@@ -291,7 +333,10 @@ import {
   AlertTriangle,
   UserCheck,
   Inbox,
-  Clock
+  Clock,
+  SlidersHorizontal,
+  ChevronDown,
+  X
 } from 'lucide-vue-next';
 import type { AppUser, Ticket } from '~/types';
 import { useAppStore } from '~/stores/app';
@@ -339,7 +384,7 @@ const stats = computed(() => {
 });
 
 const technicianWorkload = computed(() => {
-  const itWorkers = props.allUsers?.filter(u => isITRole(u.role) && u.role !== 'SYSTEM_ADMIN') || [];
+  const itWorkers = props.allUsers?.filter(u => isITRole(u.role)) || [];
   return itWorkers.map(w => {
     const active = props.tickets.filter(t => t.assignedTo === w.id && matchesStateFilter(t, 'BERJALAN')).length;
     return { ...w, activeCount: active };
@@ -395,6 +440,19 @@ const impactOptions = computed(() => [
   { value: 'ALL', label: 'Semua Dampak' },
   ...(appStore.triageMaster?.impacts ?? []).map(i => ({ value: i.id, label: i.label })),
 ]);
+
+const quickStates = [{ value: 'ALL', label: 'Semua' }, ...STATE_FILTERS.slice(0, 3)];
+const showMoreFilters = ref(false);
+const optionLabel = (options: { value: string; label: string }[], value: string) => options.find(o => o.value === value)?.label ?? value;
+const activeMoreFilters = computed(() => [
+  { key: 'status', label: 'Status', filter: statusFilter, options: statusOptions },
+  { key: 'priority', label: 'Prioritas', filter: priorityFilter, options: priorityOptions.value },
+  { key: 'urgency', label: 'Urgensi', filter: urgencyFilter, options: urgencyOptions.value },
+  { key: 'impact', label: 'Dampak', filter: impactFilter, options: impactOptions.value },
+].filter(f => f.filter.value !== 'ALL').map(f => ({
+  key: f.key, label: f.label, value: optionLabel(f.options, f.filter.value), clear: () => { f.filter.value = 'ALL'; },
+})));
+const resetMoreFilters = () => { statusFilter.value = priorityFilter.value = urgencyFilter.value = impactFilter.value = 'ALL'; };
 
 const viewModes: Array<{ id: 'kanban' | 'table'; label: string; icon: any }> = [
   { id: 'kanban', label: 'Kanban', icon: Columns },

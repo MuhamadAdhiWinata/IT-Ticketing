@@ -25,6 +25,7 @@ export const useAppStore = defineStore('app', {
     tickets: [] as Ticket[],
     myTickets: [] as Ticket[],
     myTicketsLoading: false,
+    myTicketsError: '',
     categories: [] as CategoryItem[],
     ticketFormMasterLoading: false,
     ticketFormMasterError: '',
@@ -216,11 +217,13 @@ export const useAppStore = defineStore('app', {
 
     async fetchMyTickets() {
       this.myTicketsLoading = true;
+      this.myTicketsError = '';
       try {
         const res = await apiFetch<{ success: boolean; data: Ticket[] }>('/api/tickets/mine');
         this.myTickets = res.data;
       } catch (e) {
         console.error('Failed to fetch my tickets:', e);
+        this.myTicketsError = 'Tiket Anda gagal dimuat. Coba muat ulang.';
       } finally {
         this.myTicketsLoading = false;
       }
@@ -468,7 +471,7 @@ export const useAppStore = defineStore('app', {
     },
 
     async addCustomWorklog(ticketId: string, wlData: { date: string; start_at: string; finish_at: string; duration_minutes: number; description: string; stageKey: string; worker_id?: string; worker_name?: string }) {
-      if (!this.currentUser) return;
+      if (!this.currentUser) throw new Error('Sesi berakhir. Silakan masuk kembali.');
       try {
         const res = await apiFetch<{ success: boolean; data: Ticket }>(`/api/tickets/${ticketId}/worklogs/custom`, {
           method: 'POST',
@@ -480,6 +483,7 @@ export const useAppStore = defineStore('app', {
         }
       } catch (e) {
         console.error('Failed to add custom worklog:', e);
+        throw e;
       }
     },
 
@@ -501,6 +505,7 @@ export const useAppStore = defineStore('app', {
         this.projectKendala = [...this.projectKendala, res.data];
       } catch (e) {
         console.error('Failed to add project/kendala:', e);
+        throw e;
       }
     },
 
@@ -510,6 +515,7 @@ export const useAppStore = defineStore('app', {
         this.projectKendala = this.projectKendala.map(s => s.id === sub.id ? res.data : s);
       } catch (e) {
         console.error('Failed to update project/kendala:', e);
+        throw e;
       }
     },
 
@@ -529,6 +535,7 @@ export const useAppStore = defineStore('app', {
         this.submodules = [...this.submodules, res.data];
       } catch (e) {
         console.error('Failed to add submodule:', e);
+        throw e;
       }
     },
 
@@ -538,6 +545,7 @@ export const useAppStore = defineStore('app', {
         this.submodules = this.submodules.map(m => m.id === mod.id ? res.data : m);
       } catch (e) {
         console.error('Failed to update submodule:', e);
+        throw e;
       }
     },
 

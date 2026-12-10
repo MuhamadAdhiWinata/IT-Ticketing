@@ -35,7 +35,7 @@
               {{ shown.isNew ? `Token "${shown.name}" dibuat.` : `Token "${shown.name}"` }}
               <span class="font-normal text-muted-foreground">Anda dapat melihatnya lagi kapan saja dari daftar di bawah.</span>
             </p>
-            <UiButton size="xs" variant="ghost" @click="shown = null">Tutup</UiButton>
+            <UiButton size="xs" class="min-h-10" variant="ghost" @click="shown = null">Tutup</UiButton>
           </div>
           <div class="flex items-center gap-2">
             <code class="flex-1 px-3 py-2 rounded-lg border border-border bg-surface text-[11px] font-mono text-foreground break-all select-all">{{ shown.token }}</code>
@@ -67,6 +67,10 @@
         </form>
 
         <div v-if="loading" class="p-6 text-xs text-muted-foreground">Memuat...</div>
+        <div v-else-if="loadError" class="p-6 text-xs space-y-3" role="alert">
+          <p>{{ loadError }}</p>
+          <UiButton size="sm" class="min-h-11" variant="secondary" @click="load">Muat ulang token</UiButton>
+        </div>
         <div v-else-if="!tokens.length" class="p-6 text-xs text-muted-foreground">Belum ada token.</div>
         <div v-else class="overflow-x-auto">
           <table class="w-full text-xs">
@@ -91,12 +95,13 @@
                   <UiButton
                     v-if="!t.revoked_at && t.can_reveal"
                     size="xs"
+                    class="min-h-10"
                     variant="secondary"
                     :loading="revealingId === t.id"
                     @click="reveal(t)"
                   >Lihat</UiButton>
                   <span v-else-if="!t.revoked_at" class="text-[11px] text-muted-foreground" title="Dibuat sebelum fitur lihat token. Buat token baru bila perlu.">Tidak dapat dilihat</span>
-                  <UiButton v-if="!t.revoked_at" size="xs" variant="danger" :loading="revokingId === t.id" @click="revoke(t)">Nonaktifkan</UiButton>
+                  <UiButton v-if="!t.revoked_at" size="xs" class="min-h-10" variant="danger" :loading="revokingId === t.id" @click="revoke(t)">Nonaktifkan</UiButton>
                 </td>
               </tr>
             </tbody>
@@ -130,6 +135,7 @@ const tab = ref<'token' | 'docs'>('token');
 
 const tokens = ref<McpTokenItem[]>([]);
 const loading = ref(true);
+const loadError = ref('');
 const creating = ref(false);
 const revokingId = ref('');
 const revealingId = ref('');
@@ -141,10 +147,12 @@ const endpoint = computed(() => `${typeof window !== 'undefined' ? window.locati
 const errMsg = (e: any, fallback: string) => e?.data?.statusMessage || e?.statusMessage || fallback;
 
 async function load() {
+  loading.value = true;
+  loadError.value = '';
   try {
     tokens.value = (await apiFetch<{ data: McpTokenItem[] }>('/api/mcp-tokens')).data;
   } catch (e) {
-    showError('Gagal', errMsg(e, 'Gagal memuat token.'));
+    loadError.value = errMsg(e, 'Gagal memuat token.');
   } finally {
     loading.value = false;
   }

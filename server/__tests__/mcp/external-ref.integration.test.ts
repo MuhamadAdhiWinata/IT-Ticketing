@@ -14,8 +14,8 @@ const form = (over: Record<string, unknown> = {}) => ({
 
 beforeAll(async () => {
   await seedUsers(); await seedRbac(); await loadRbac();
-  await db.insert(categories).values({ id: 'XREF-CAT', name: 'IT Programmer' }).onDuplicateKeyUpdate({ set: { name: 'IT Programmer' } });
-  const cat = (await db.select().from(categories).where(eq(categories.name, 'IT Programmer')))[0]!;
+  await db.insert(categories).values({ id: 'XREF-CAT', name: 'Software' }).onDuplicateKeyUpdate({ set: { name: 'Software' } });
+  const cat = (await db.select().from(categories).where(eq(categories.name, 'Software')))[0]!;
   categoryId = cat.id;
   await db.insert(projectKendala).values({ id: 'XREF-APP', categoryId: cat.id, name: 'XREF App' }).onDuplicateKeyUpdate({ set: { name: 'XREF App' } });
   await db.update(users).set({ unit: 'IIE' }).where(eq(users.id, IT_A.id));

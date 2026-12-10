@@ -174,7 +174,7 @@ async function upload(fields: Record<string, string>, count = 1) {
 describe('POST /api/upload', () => {
   it('menolak proses awal semua layanan dan stage palsu tanpa menulis storage', async () => {
     actor = IT_A;
-    for (const category of ['IT Programmer', 'Support IT', 'Pengadaan']) {
+    for (const category of ['Software', 'Support', 'Pengadaan']) {
       const ticketId = await seedTicket({ category, phase: 'Baru' });
       const before = stored.length;
       expect((await upload({ ticketId })).status).toBe(409);
@@ -241,7 +241,7 @@ describe('POST /api/upload', () => {
 });
 
 it('fase web list/detail sama dengan hasil MCP untuk lintas layanan', async () => {
-  const ids = await Promise.all(['IT Programmer', 'Support IT', 'Pengadaan'].map(category => seedTicket({ category, phase: 'Baru' })));
+  const ids = await Promise.all(['Software', 'Support', 'Pengadaan'].map(category => seedTicket({ category, phase: 'Baru' })));
   const list = await getTicketsWithRelations(inArray(tickets.id, ids));
   expect(list).toHaveLength(3);
   for (const id of ids) {

@@ -87,6 +87,10 @@
                   </div>
 
                   <!-- Results -->
+                  <div v-else-if="searchError" class="px-4 py-3 text-xs space-y-2" role="alert">
+                    <p>{{ searchError }}</p>
+                    <button type="button" class="min-h-11 px-3 rounded-lg border border-border" @click.stop="fetchSuggestions(searchQuery.trim())">Coba lagi</button>
+                  </div>
                   <template v-else-if="suggestions.length > 0">
                     <button
                       v-for="(s, idx) in suggestions"
@@ -170,8 +174,8 @@
 
       <!-- Description -->
       <div class="bg-muted/50 p-3 rounded-lg border border-border text-xs text-foreground/80">
-        <strong class="text-foreground block mb-1">Deskripsi Permasalahan:</strong>
-        {{ activeTicket.description }}
+        <strong class="text-foreground block mb-1">{{ getFormProfile(store.categories.find(category => category.id === activeTicket?.category_id)?.code).isProcurement ? 'Catatan' : 'Deskripsi Permasalahan' }}:</strong>
+        <div class="rich-text" v-html="toSafeHtml(activeTicket.description)"></div>
       </div>
 
       <PhaseStepper :phases="store.phasesOf(activeTicket.category_id)" :log="activeTicket.phase_log" :current="activeTicket.phase?.id ?? null" :outcome="activeTicket.outcome" />
@@ -228,6 +232,8 @@ import { formatRequesterIdentity } from '~/utils/identity';
 import TicketIncomingLog from '~/components/common/TicketIncomingLog.vue';
 import PhaseStepper from '~/components/common/PhaseStepper.vue';
 import { useAppStore } from '~/stores/app';
+import { toSafeHtml } from '~/utils/richText';
+import { getFormProfile } from '~/utils/formProfile';
 
 const { settings } = useCompany();
 const store = useAppStore();
@@ -260,6 +266,7 @@ const searchInputRef = ref<HTMLInputElement | null>(null);
 const searchContainerRef = ref<HTMLElement | null>(null);
 const showDropdown = ref(false);
 const isSearching = ref(false);
+const searchError = ref('');
 const suggestions = ref<any[]>([]);
 const highlightedIndex = ref(-1);
 const suggestionRefs = ref<HTMLElement[]>([]);
@@ -287,29 +294,35 @@ const updateDropdownPos = () => {
 const fetchSuggestions = debounce(async (q: string) => {
   if (abortController) abortController.abort();
   abortController = new AbortController();
+  const controller = abortController;
 
   updateDropdownPos();
   isSearching.value = true;
+  searchError.value = '';
   showDropdown.value = true;
   highlightedIndex.value = -1;
 
   try {
     const params = new URLSearchParams({ q, limit: '8' });
     const res = await apiFetch<{ success: boolean; data: any[] }>(`/api/tickets/search?${params}`, {
-      signal: abortController.signal,
+      signal: controller.signal,
     });
+    if (controller.signal.aborted) return;
+    if (!res.success) throw new Error('Pencarian tiket gagal.');
     suggestions.value = res.success ? res.data : [];
   } catch (e: any) {
-    if (e?.name !== 'AbortError') {
+    if (!controller.signal.aborted && e?.name !== 'AbortError') {
       suggestions.value = [];
+      searchError.value = 'Pencarian tiket gagal. Coba lagi.';
     }
   } finally {
-    isSearching.value = false;
+    if (controller === abortController) isSearching.value = false;
   }
 }, 250);
 
 watch(searchQuery, (val) => {
   directSearchFailed.value = false;
+  searchError.value = '';
   if (!val.trim()) {
     suggestions.value = [];
     showDropdown.value = false;
