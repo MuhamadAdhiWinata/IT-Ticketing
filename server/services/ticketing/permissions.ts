@@ -50,8 +50,9 @@ export async function getAllowedActions(exec: DbExec, actor: Actor, ticketId: st
   const stages = await activityStagesFor(t, exec);
   const next = phase && !phase.isFinal ? await nextPhase(phase.id) : null;
   const pending = phase ? requiredPending(t, phase) : [];
-  const finish = keys.includes('FINISH') && !phase?.isFinal && !pending.length && (!phase?.actions.some(a => a.key === 'REQUESTER_REVIEW') || !!t.verifiedAt) && (t.solutionType !== 'SEMENTARA' || !!t.techDebtUrl);
-  const advance = it && !!next && !pending.length && (!phase?.isInitial || keys.includes('ACKNOWLEDGE')) && (!next.isFinal || finish);
+  // FINISH membawa solusi baru, jadi solusi tersimpan hanya menentukan NEXT_PHASE ke fase final.
+  const finish = keys.includes('FINISH') && !phase?.isFinal && !pending.length && (!phase?.actions.some(a => a.key === 'REQUESTER_REVIEW') || !!t.verifiedAt);
+  const advance = it && !!next && !pending.length && (!phase?.isInitial || keys.includes('ACKNOWLEDGE')) && (!next.isFinal || (finish && (t.solutionType !== 'SEMENTARA' || !!t.techDebtUrl)));
   const transitions: { action: string; tool: 'run_ticket_action'; note?: string }[] = [];
   if (it && keys.includes('REOPEN') && phase?.isFinal) transitions.push({ action: 'REOPEN', tool: 'run_ticket_action' });
   if (!delegated && advance && next) transitions.push({ action: 'NEXT_PHASE', tool: 'run_ticket_action', note: `Fase berikutnya: ${next.name}` });
