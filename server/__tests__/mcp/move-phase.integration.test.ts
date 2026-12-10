@@ -54,7 +54,7 @@ describe('fase dinamis workflow', () => {
     }
   });
   it('maju satu fase; worker tidak boleh ACKNOWLEDGE; required menahan keluar triase', async () => {
-    const id = await seedTicket({ category: 'IT Programmer', phase: 'Baru' });
+    const id = await seedTicket({ category: 'Software', phase: 'Baru' });
     await expect(moveTicketPhase(IT_A, { ticketId: id, to: 'Diakui' })).rejects.toMatchObject({ statusCode: 403 });
     await moveTicketPhase(PM, { ticketId: id, to: 'Diakui' });
     await expect(moveTicketPhase(IT_A, { ticketId: id, to: 'Dikerjakan' })).rejects.toMatchObject({ statusCode: 409 });
@@ -73,7 +73,7 @@ describe('fase dinamis workflow', () => {
   });
 
   it('pengecekan Software tetap butuh solusi dan keputusan FINISH admin', async () => {
-    const id = await seedTicket({ category: 'IT Programmer' });
+    const id = await seedTicket({ category: 'Software' });
     await expect(moveTicketPhase(IT_A, { ticketId: id, to: 'Menunggu Pemohon' })).rejects.toMatchObject({ statusCode: 400 });
     await db.update(tickets).set({ solutionType: 'PANDUAN', resolutionSummary: 'ok' }).where(eq(tickets.id, id));
     await moveTicketPhase(IT_A, { ticketId: id, to: 'Menunggu Pemohon' });
@@ -91,11 +91,11 @@ describe('fase dinamis workflow', () => {
     await consistent(id);
   });
 
-  it.each(['IT Programmer', 'Support IT', 'Pengadaan'])('REOPEN %s ke fase non-final terakhir', async category => {
+  it.each(['Software', 'Support', 'Pengadaan'])('REOPEN %s ke fase non-final terakhir', async category => {
     const id = await seedTicket({ category, phase: 'Selesai' });
     await db.update(tickets).set({ closedAt: '2026-10-01 12:00:00', outcome: 'Ditutup' }).where(eq(tickets.id, id));
     await reopenTicket(IT_A, { ticketId: id });
-    expect((await phase(id)).name).toBe(category === 'IT Programmer' ? 'Menunggu Pemohon' : 'Dikerjakan');
+    expect((await phase(id)).name).toBe(category === 'Software' ? 'Menunggu Pemohon' : 'Dikerjakan');
     expect(await row(id)).toMatchObject({ reopenCount: 1, outcome: null, closedAt: null });
     await consistent(id);
   });

@@ -95,7 +95,7 @@ export function exportWorklogsToExcel(tickets: Ticket[], workerFilter?: string, 
 
   tickets.forEach((t) => {
     t.worklogs.forEach((wl) => {
-      const matchWorker = !workerFilter || wl.worker_name.toLowerCase().includes(workerFilter.toLowerCase());
+      const matchWorker = !workerFilter || wl.worker_id === workerFilter;
       const wlDate = wl.date || (wl.created_at ? wl.created_at.slice(0, 10) : '');
       const matchDate = !dateRange || (wlDate >= dateRange.start && wlDate <= dateRange.end);
       if (matchWorker && matchDate) {

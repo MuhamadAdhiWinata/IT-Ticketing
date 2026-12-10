@@ -31,7 +31,7 @@ it.each([false, true])('NEXT_PHASE identik hanya maju sekali; paralel=%s', async
 });
 
 it.each(['next', 'finish', 'waiting', 'execution-finish', 'transfer'])('delegasi menahan %s sampai dikembalikan', async route => {
-  const id = await seedTicket({ category: route === 'waiting' ? 'IT Programmer' : 'Support IT', phase: 'Dikerjakan' });
+  const id = await seedTicket({ category: route === 'waiting' ? 'Software' : 'Support', phase: 'Dikerjakan' });
   const fromPhase = (await row(id)).phaseId!;
   const action = (a: 'DELEGATE' | 'RETURN_DELEGATION' | 'NEXT_PHASE' | 'FINISH') => runTicketAction(PM, {
     ticketId: id, fromPhase, action: a,
@@ -61,7 +61,7 @@ it.each(['next', 'finish', 'waiting', 'execution-finish', 'transfer'])('delegasi
 });
 
 it('DUTY_CONFIRM hanya ditawarkan ke Duty Engineer', async () => {
-  const id = await seedTicket({ category: 'IT Programmer', phase: 'Ditriase' });
+  const id = await seedTicket({ category: 'Software', phase: 'Ditriase' });
   expect((await getAllowedActions(db, PM, id)).allowed_actions).not.toContain('DUTY_CONFIRM');
   expect((await getAllowedActions(db, DUTY, id)).allowed_actions).toContain('DUTY_CONFIRM');
 });

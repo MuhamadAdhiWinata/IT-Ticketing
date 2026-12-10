@@ -65,11 +65,12 @@
 
     <!-- Grid -->
     <div v-if="filteredTickets.length > 0" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-      <div
+      <button
         v-for="t in filteredTickets"
         :key="t.id"
+        type="button"
         @click="onSelectTicket(t)"
-        class="bg-surface rounded-lg border border-border p-4 shadow-xs hover:shadow-sm transition-all cursor-pointer space-y-2.5 group"
+        class="w-full text-left bg-surface rounded-lg border border-border p-4 shadow-xs hover:shadow-sm transition-all cursor-pointer space-y-2.5 group focus-visible:outline-2 focus-visible:outline-primary focus-visible:outline-offset-2"
       >
         <div class="flex items-center justify-between text-xs">
           <span class="font-mono font-bold text-primary bg-primary/5 px-2 py-0.5 rounded border border-primary/15">
@@ -89,7 +90,7 @@
           </div>
           <UiStatusBadge :phase="t.phase" :label="t.status_label" size="xs" />
         </div>
-      </div>
+      </button>
     </div>
 
     <UiEmptyState v-else title="Tidak ada tiket" description="Tidak ada tiket yang sesuai dengan filter pekerjaan dan status ini." />

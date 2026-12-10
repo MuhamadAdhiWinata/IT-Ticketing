@@ -29,7 +29,7 @@ describe('RBAC dinamis', () => {
   });
 
   it('mengubah klaim di DB langsung mengubah hak akses server', async () => {
-    const id = await seedTicket({ phase: 'Baru', category: 'IT Programmer' });
+    const id = await seedTicket({ phase: 'Baru', category: 'Software' });
     await acknowledgeTicket(PM, { ticketId: id });
     await db.delete(rolePermissions).where(eq(rolePermissions.roleId, 'PM'));
     await loadRbac();
@@ -49,17 +49,17 @@ describe('RBAC dinamis', () => {
   });
 });
 
-describe('PM dan Administrator terpisah', () => {
-  it('SYSTEM_ADMIN tidak lolos klaim operasional tiket, tapi lolos klaim sistem', () => {
-    expect(roleHas('SYSTEM_ADMIN', CLAIM.TRIAGE)).toBe(false);
-    expect(roleHas('SYSTEM_ADMIN', CLAIM.DUTY)).toBe(false);
+describe('Administrator memegang semua akses', () => {
+  it('SYSTEM_ADMIN lolos klaim PM, Duty, dan sistem', () => {
+    expect(roleHas('SYSTEM_ADMIN', CLAIM.TRIAGE)).toBe(true);
+    expect(roleHas('SYSTEM_ADMIN', CLAIM.DUTY)).toBe(true);
     expect(roleHas('SYSTEM_ADMIN', CLAIM.MANAGE_MASTER)).toBe(true);
     expect(roleHas('PM', CLAIM.TRIAGE)).toBe(true);
   });
-  it('admin tidak bisa akui, triase, atau mulai dikerjakan', async () => {
+  it('admin bisa akui dan triase seperti PM', async () => {
     const id = await seedTicket({ phase: 'Baru' });
-    await expect(acknowledgeTicket(ADMIN, { ticketId: id })).rejects.toMatchObject({ statusCode: 403 });
-    const triage = await seedTicket({ phase: 'Diakui', category: 'IT Programmer' });
-    await expect(startTriage(ADMIN, { ticketId: triage })).rejects.toMatchObject({ statusCode: 403 });
+    await expect(acknowledgeTicket(ADMIN, { ticketId: id })).resolves.toBeTruthy();
+    const triage = await seedTicket({ phase: 'Diakui', category: 'Software' });
+    await expect(startTriage(ADMIN, { ticketId: triage })).resolves.toBeTruthy();
   });
 });

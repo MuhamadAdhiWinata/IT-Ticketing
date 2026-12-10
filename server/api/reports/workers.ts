@@ -7,7 +7,7 @@ import { getTicketsWithRelations } from '~/server/utils/tickets';
 
 export default defineEventHandler(async (event) => {
   const usersRes = await db.query.users.findMany({
-    where: (u) => inArray(u.role, itRoles().filter(r => r !== 'SYSTEM_ADMIN')),
+    where: (u) => inArray(u.role, itRoles()),
   });
 
   const ticketsRes = await getTicketsWithRelations();

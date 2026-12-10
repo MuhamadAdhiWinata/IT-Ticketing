@@ -1,7 +1,7 @@
 <template>
   <div class="space-y-4">
-    <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-      <div v-for="row in intake" :key="row.label"><dt class="text-muted-foreground">{{ row.label }}</dt><dd class="font-semibold break-words">{{ row.value || '-' }}</dd></div>
+    <dl v-if="intake.length" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+      <div v-for="row in intake" :key="row.label"><dt class="text-muted-foreground">{{ row.label }}</dt><dd class="font-semibold break-words">{{ row.value }}</dd></div>
     </dl>
     <p v-if="ticket.expected_behavior" class="text-xs whitespace-pre-line">Yang seharusnya terjadi: {{ ticket.expected_behavior }}</p>
     <div v-if="ticket.evidence_steps" class="rich-text text-xs" v-html="toSafeHtml(ticket.evidence_steps)" />
@@ -26,14 +26,15 @@
     <section v-for="group in summaries" :key="group.title" class="border-t border-border pt-3 space-y-2">
       <h4 class="text-xs font-bold">{{ group.title }}</h4>
       <dl class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-        <div v-for="row in group.rows" :key="row.label"><dt class="text-muted-foreground">{{ row.label }}</dt><dd class="font-semibold break-words">{{ row.value || '-' }}</dd></div>
+        <div v-for="row in group.rows" :key="row.label"><dt class="text-muted-foreground">{{ row.label }}</dt><dd class="font-semibold break-words">{{ row.value }}</dd></div>
       </dl>
     </section>
   </div>
 </template>
 <script setup lang="ts">
-import { computed, watch } from 'vue';
-import type { ActionKey, Ticket } from '~/types';
+import { computed, ref, watch } from 'vue';
+import type { ActionKey, OptionMap, Ticket } from '~/types';
+import { apiFetch } from '~/services/api';
 import { useAppStore } from '~/stores/app';
 import { toSafeHtml } from '~/utils/richText';
 import { labelOf, TICKET_TYPES, CHANNELS, AFFECTED_SCOPES, WORK_STATUSES, BLOCKED_BY, TRANSFER_TARGETS } from '~/utils/ticketSpec';
@@ -61,16 +62,28 @@ const reviewPhase = computed(() => phases.value.find(p => p.id === props.ticket.
 const triageStartedAt = computed(() => props.ticket.phase_log.find(log => phases.value.some(p => p.id === log.phase_id && p.actions.some(a => a.key === 'TRIAGE_FORM' && a.required)))?.entered_at);
 watch(() => props.ticket.category_id, id => { void store.loadSlaMaster(id); }, { immediate: true });
 watch(() => [props.ticket.id, props.ticket.phase?.id], () => { if (!permissions.value) void store.loadAllowedActions(props.ticket.id); }, { immediate: true });
+// Baris kosong disembunyikan: tiap Divisi Layanan punya form dan proses sendiri (mis. Pengadaan tanpa field insiden).
+const filled = (rows: { label: string; value?: string | null }[]) => rows.filter(r => r.value != null && String(r.value).trim() !== '');
+// Label opsi (Kanal Asal, Jenis/Sifat Permintaan) dari master opsi divisi tiket; fallback ke label bawaan lalu kode.
+const options = ref<OptionMap>({});
+watch(() => props.ticket.category_id, async (id) => {
+  options.value = {};
+  if (!id) return;
+  try { options.value = (await apiFetch<{ data: OptionMap }>(`/api/options?category_id=${encodeURIComponent(id)}`)).data; } catch { /* kode mentah tetap tampil */ }
+}, { immediate: true });
+const optLabel = (group: string, v?: string | null) => options.value[group]?.find(o => o.value === v)?.label ?? v;
 const intake = computed(() => {
   const t = props.ticket;
-  return [
-    { label: 'Kontak', value: t.contact }, { label: 'Unit', value: t.unit },
+  return filled([
+    { label: 'Kontak', value: t.contact }, { label: 'Email', value: t.contact_email }, { label: 'Unit', value: t.unit },
     { label: 'Divisi Pemohon', value: t.requested_by_division }, { label: 'Lokasi', value: t.location },
-    { label: 'Kanal Asal', value: labelOf(CHANNELS, t.channel) }, { label: 'Sejak kapan', value: t.since_at },
+    { label: 'Kanal Asal', value: options.value.CHANNEL?.find(o => o.value === t.channel)?.label ?? labelOf(CHANNELS, t.channel) },
+    { label: 'Jenis Permintaan', value: optLabel('REQUEST_KIND', t.request_kind) }, { label: 'Sifat Permintaan', value: optLabel('REQUEST_NATURE', t.request_nature) },
+    { label: 'Sejak kapan', value: t.since_at },
     { label: 'Jumlah terdampak', value: labelOf(AFFECTED_SCOPES, t.affected_scope) },
     { label: 'Pekerjaan', value: labelOf(WORK_STATUSES, t.work_status) },
     { label: 'Cara lain', value: t.workaround }, { label: 'Kode referensi', value: t.external_ref },
-  ];
+  ]);
 });
 const summaries = computed(() => {
   const t = props.ticket;
@@ -80,7 +93,7 @@ const summaries = computed(() => {
       { label: 'Jenis Tiket', value: labelOf(TICKET_TYPES, t.ticket_type) },
       { label: 'Urgensi', value: master(store.triageMaster?.urgencies, t.urgency) },
       { label: 'Dampak', value: master(store.triageMaster?.impacts, t.impact) },
-      { label: 'Prioritas', value: t.ticket_type === 'INSIDEN' ? t.p_level : 'Hanya untuk Insiden' },
+      { label: 'Prioritas', value: !t.ticket_type ? null : t.ticket_type === 'INSIDEN' ? t.p_level : 'Hanya untuk Insiden' },
       { label: 'Data lengkap saat masuk', value: t.data_complete }, { label: 'Alasan perubahan', value: t.change_reason },
       { label: 'Tujuan pengalihan', value: labelOf(TRANSFER_TARGETS, t.transfer_target) },
       { label: 'Butir katalog', value: t.catalog_item }, { label: 'Persetujuan PIC data', value: t.data_approval_note },
@@ -98,6 +111,6 @@ const summaries = computed(() => {
       { label: 'Pemohon menunggu sejak', value: t.waiting_started_at }, { label: 'Tertahan oleh', value: labelOf(BLOCKED_BY, t.blocked_by) },
       { label: 'Task Odoo', value: t.odoo_task_url }, { label: 'Hasil akhir', value: t.outcome },
     ] },
-  ].filter(g => g.rows.length);
+  ].map(g => ({ ...g, rows: filled(g.rows) })).filter(g => g.rows.length);
 });
 </script>

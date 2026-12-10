@@ -180,7 +180,7 @@ describe('10. permissions', () => {
     const pm = await as(PM);
     expect((await pm.call('assign_ticket', { ticketId: id, userId: IT_B.id })).data.ticket.assigned_to).toBe(IT_B.id);
     expect((await pm.call('assign_ticket', { ticketId: id, userId: REQ.id })).isError).toBe(true);
-    expect((await (await as(ADMIN)).call('assign_ticket', { ticketId: id, userId: IT_A.id })).data.status).toBe(403);
+    expect((await (await as(ADMIN)).call('assign_ticket', { ticketId: id, userId: IT_A.id })).data.ticket.assigned_to).toBe(IT_A.id);
 
     const done = await seedTicket({ phase: 'Selesai', assignedTo: IT_A.id });
     expect((await a.call('assign_ticket', { ticketId: done })).data.status).toBe(409);

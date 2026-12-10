@@ -27,9 +27,6 @@ export const DUTY_ROLE = 'DUTY_ENGINEER';
 // Menu "access" (kelola hak akses) khusus SYSTEM_ADMIN: tidak punya klaim, tidak bisa diberikan ke peran lain.
 export const ACCESS_MENU = 'access';
 
-// Klaim operasional tiket: milik PM / Duty Engineer. SYSTEM_ADMIN hanya mengurus sistem (hak akses, master, pengaturan)
-// sehingga TIDAK otomatis lolos klaim ini; beri lewat peran lain bila perlu.
-export const OPERATIONAL_CLAIMS: string[] = [CLAIM.TRIAGE, CLAIM.DUTY];
 
 export const MENUS: MenuDef[] = [
   { id: 'tracking', label: 'Tracking', icon: 'Search', section: 'Menu Utama', sortOrder: 10 },
@@ -67,7 +64,7 @@ export const DEFAULT_ROLES: RoleDef[] = [
   { id: 'IT_WORKER', name: 'IT Worker', description: 'Pelaksana tim IT', claims: IT },
   { id: 'PM', name: 'PM', description: 'Triase dan penugasan tiket', claims: [...IT, CLAIM.TRIAGE, CLAIM.INTAKE, CLAIM.MANAGE_DUTY] },
   { id: 'DUTY_ENGINEER', name: 'Duty Engineer', description: 'Konfirmasi insiden P1/P2 (juga diberikan otomatis ke pemilik jadwal duty aktif)', claims: [...IT, CLAIM.DUTY, CLAIM.INTAKE] },
-  { id: ADMIN_ROLE, name: 'System Admin', description: 'Administrator sistem: semua klaim kecuali operasional tiket (PM/Duty), tidak dapat diubah', claims: PERMISSIONS.map(p => p.key).filter(k => !OPERATIONAL_CLAIMS.includes(k)) },
+  { id: ADMIN_ROLE, name: 'System Admin', description: 'Administrator sistem: semua klaim, termasuk PM dan Duty Engineer; tidak dapat diubah', claims: PERMISSIONS.map(p => p.key) },
 ];
 
 let matrix: RbacMatrix = Object.fromEntries(DEFAULT_ROLES.map(r => [r.id, r.claims]));
@@ -75,14 +72,14 @@ let matrix: RbacMatrix = Object.fromEntries(DEFAULT_ROLES.map(r => [r.id, r.clai
 export const setRbacMatrix = (m: RbacMatrix) => { matrix = m; };
 export const getRbacMatrix = (): RbacMatrix => matrix;
 
-// SYSTEM_ADMIN lolos semua klaim non-operasional: terkunci di kode agar admin tidak bisa mengunci dirinya sendiri.
+// SYSTEM_ADMIN lolos semua klaim (termasuk PM/Duty): terkunci di kode agar admin tidak bisa mengunci dirinya sendiri.
 // dutyActive: pemilik jadwal duty aktif menambah klaim peran DUTY_ENGINEER di atas klaim perannya (tidak mengubah users.role).
 export const roleHas = (role: string | null | undefined, key: string, dutyActive = false): boolean =>
-  !!role && ((role === ADMIN_ROLE && !OPERATIONAL_CLAIMS.includes(key)) || !!matrix[role]?.includes(key)
+  !!role && (role === ADMIN_ROLE || !!matrix[role]?.includes(key)
     || (dutyActive && !!matrix[DUTY_ROLE]?.includes(key)));
 
 export const claimsOf = (role: string | null | undefined, dutyActive = false): string[] => {
-  const base = role === ADMIN_ROLE ? PERMISSIONS.map(p => p.key).filter(k => !OPERATIONAL_CLAIMS.includes(k)) : (role ? matrix[role] ?? [] : []);
+  const base = role === ADMIN_ROLE ? PERMISSIONS.map(p => p.key) : (role ? matrix[role] ?? [] : []);
   return dutyActive ? [...new Set([...base, ...(matrix[DUTY_ROLE] ?? [])])] : base;
 };
 

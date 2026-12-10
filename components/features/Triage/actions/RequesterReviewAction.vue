@@ -2,9 +2,9 @@
   <section class="space-y-3">
     <h4 class="text-sm font-bold">Pengecekan Hasil</h4>
     <ol class="space-y-1 text-xs text-muted-foreground">
-      <li>Dikirim: {{ ticket.waiting_started_at || '-' }} · {{ ticket.submitted_by || '-' }}</li>
-      <li>Mulai diperiksa: {{ ticket.review_started_at || '-' }} · {{ ticket.review_started_by || '-' }}</li>
-      <li>{{ ticket.review_skipped ? 'Pengecekan dilewati' : 'Lolos pengecekan' }}: {{ ticket.verified_at || '-' }} · {{ ticket.verified_by || '-' }}</li>
+      <li v-if="ticket.waiting_started_at">Dikirim: {{ fmtLocal(ticket.waiting_started_at) }} · {{ userName(ticket.submitted_by) }}</li>
+      <li v-if="ticket.review_started_at">Mulai diperiksa: {{ fmtLocal(ticket.review_started_at) }} · {{ userName(ticket.review_started_by) }}</li>
+      <li v-if="ticket.verified_at">{{ ticket.review_skipped ? 'Pengecekan dilewati' : 'Lolos pengecekan' }}: {{ fmtLocal(ticket.verified_at) }} · {{ userName(ticket.verified_by) }}</li>
     </ol>
     <div class="flex flex-wrap gap-2">
       <template v-if="requester && !ticket.verified_at">
@@ -36,6 +36,10 @@
 import { ref } from 'vue';
 import type { Ticket } from '~/types';
 import { useTicketAction } from './useTicketAction';
+import { useAppStore } from '~/stores/app';
+import { fmtLocal } from '~/utils/utcTime';
+const store = useAppStore();
+const userName = (id?: string | null) => store.allUsers.find(user => user.id === id)?.name || (store.currentUser?.id === id ? store.currentUser?.name : null) || 'Nama belum tersedia';
 const props = defineProps<{ ticket: Ticket; requester: boolean; finish: boolean }>();
 const { busy, run } = useTicketAction(() => props.ticket.id);
 const mode = ref('');

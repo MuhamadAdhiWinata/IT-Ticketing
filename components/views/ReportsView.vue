@@ -18,6 +18,7 @@
       <!-- Quick Export Buttons -->
       <div class="flex flex-wrap items-center gap-2.5">
         <button
+          v-if="activeReportTab !== 'WORKERS'"
           @click="handleExportActiveTab"
           class="px-3.5 py-2 bg-success hover:bg-success-hover text-success-foreground text-xs font-bold rounded-lg shadow-xs flex items-center gap-1.5 transition-all cursor-pointer"
         >
@@ -409,7 +410,7 @@ const timePresetOptions = [
 ];
 
 const itWorkers = computed(() => {
-  return store.allUsers.filter(u => isITRole(u.role) && u.role !== 'SYSTEM_ADMIN');
+  return store.allUsers.filter(u => isITRole(u.role));
 });
 
 const workerOptions = computed(() => [
@@ -455,7 +456,7 @@ const getTicketContributors = (t: Ticket): string => {
 };
 
 // Filtered Tickets
-const filteredTickets = computed(() => {
+const matchingTickets = computed(() => {
   return props.tickets.filter(t => {
     // Status Filter
     if (!matchesStateFilter(t, filterStatus.value)) return false;
@@ -468,9 +469,6 @@ const filteredTickets = computed(() => {
 
       // Worker Filter (check assignedTo, members, or worklog worker)
     if (filterWorker.value !== 'ALL') {
-      const workerUser = store.allUsers.find(x => x.id === filterWorker.value);
-      const workerName = workerUser?.name || '';
-
       const isAssigned = t.assignedTo === filterWorker.value;
       const isSupporting = (t.members || []).some(m => m.user_id === filterWorker.value);
       const hasWorklog = (t.worklogs || []).some(wl => wl.worker_id === filterWorker.value);
@@ -478,38 +476,36 @@ const filteredTickets = computed(() => {
       if (!isAssigned && !isSupporting && !hasWorklog) return false;
     }
 
-    // Time Preset Filter
-    if (timePreset.value !== 'ALL') {
-      const ticketDateStr = t.created_at ? (t.created_at.split('T')[0] ?? '') : '';
-      const todayStr = new Date().toISOString().split('T')[0];
-
-      if (timePreset.value === 'TODAY') {
-        if (ticketDateStr !== todayStr) return false;
-      } else if (timePreset.value === '7_DAYS') {
-        const sevenDaysAgo = new Date();
-        sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-        const ticketDate = new Date(t.created_at);
-        if (ticketDate < sevenDaysAgo) return false;
-      } else if (timePreset.value === 'THIS_MONTH') {
-        const now = new Date();
-        const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-        if (!ticketDateStr.startsWith(currentMonth)) return false;
-      } else if (timePreset.value === 'CUSTOM') {
-        if (customStartDate.value && ticketDateStr < customStartDate.value) return false;
-        if (customEndDate.value && ticketDateStr > customEndDate.value) return false;
-      }
-    }
-
     return true;
   });
 });
 
+// Tanggal kalender lokal pengguna (WIB), bukan UTC: awal bulan pukul 00-07 WIB masih bulan baru.
+const localYmd = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+const dateRange = computed(() => {
+  const today = new Date();
+  const end = localYmd(today);
+  if (timePreset.value === 'TODAY') return { start: end, end };
+  if (timePreset.value === '7_DAYS') {
+    today.setDate(today.getDate() - 6);
+    return { start: localYmd(today), end };
+  }
+  if (timePreset.value === 'THIS_MONTH') return { start: `${end.slice(0, 7)}-01`, end };
+  if (timePreset.value === 'CUSTOM') return { start: customStartDate.value, end: customEndDate.value };
+  return { start: '', end: '' };
+});
+const matchesDate = (value: string) => {
+  const date = value.slice(0, 10);
+  return (!dateRange.value.start || date >= dateRange.value.start) && (!dateRange.value.end || date <= dateRange.value.end);
+};
+const filteredTickets = computed(() => matchingTickets.value.filter(t => matchesDate(t.created_at || '')));
+
 // Filtered Worklogs
 const filteredWorklogs = computed(() => {
   const list: { ticket: Ticket; wl: any }[] = [];
-  filteredTickets.value.forEach(ticket => {
+  matchingTickets.value.forEach(ticket => {
     (ticket.worklogs || []).forEach(wl => {
-      if (filterWorker.value === 'ALL' || wl.worker_id === filterWorker.value) {
+      if ((filterWorker.value === 'ALL' || wl.worker_id === filterWorker.value) && matchesDate(wl.date || wl.created_at || '')) {
         list.push({ ticket, wl });
       }
     });
@@ -526,9 +522,9 @@ const totalFilteredHours = computed(() => {
 
 // Worker recap calculations (contributor-centric)
 const workerRecapData = computed(() => {
-  return itWorkers.value.map(user => {
+  return itWorkers.value.filter(user => filterWorker.value === 'ALL' || user.id === filterWorker.value).map(user => {
     // Tickets where this user contributed (assigned, member, or wrote worklog)
-    const contributedTickets = props.tickets.filter(t => {
+    const contributedTickets = filteredTickets.value.filter(t => {
       const isAssigned = t.assignedTo === user.id;
       const isSupporting = (t.members || []).some(m => m.user_id === user.id);
       const hasWorklog = (t.worklogs || []).some(wl => wl.worker_id === user.id);
@@ -538,16 +534,10 @@ const workerRecapData = computed(() => {
     const completedCount = contributedTickets.filter(t => t.phase?.is_final).length;
     const inProgressCount = contributedTickets.filter(t => matchesStateFilter(t, 'BERJALAN')).length;
 
-    let userMinutes = 0;
-    let worklogCount = 0;
-    props.tickets.forEach(t => {
-      (t.worklogs || []).forEach(wl => {
-        if (wl.worker_id === user.id) {
-          userMinutes += wl.duration_minutes || 0;
-          worklogCount++;
-        }
-      });
-    });
+    // Jam kerja dari tanggal worklog, termasuk log periode ini pada tiket lama.
+    const userLogs = filteredWorklogs.value.filter(item => item.wl.worker_id === user.id);
+    const userMinutes = userLogs.reduce((sum, item) => sum + (item.wl.duration_minutes || 0), 0);
+    const worklogCount = userLogs.length;
 
     const avgDuration = worklogCount > 0 ? Math.round(userMinutes / worklogCount) : 0;
 
@@ -564,8 +554,8 @@ const workerRecapData = computed(() => {
 
 const handleExportActiveTab = () => {
   if (activeReportTab.value === 'WORKLOGS') {
-    exportWorklogsToExcel(filteredTickets.value, filterWorker.value !== 'ALL' ? filterWorker.value : undefined);
-  } else {
+    exportWorklogsToExcel(matchingTickets.value.map(ticket => ({ ...ticket, worklogs: ticket.worklogs.filter(wl => matchesDate(wl.date || wl.created_at || '')) })), filterWorker.value !== 'ALL' ? filterWorker.value : undefined);
+  } else if (activeReportTab.value === 'TICKETS') {
     exportTicketsToExcel(filteredTickets.value);
   }
 };

@@ -110,7 +110,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-001', title: 'Printer Lantai 2 Kehabisan Tinta & Paper Jam',
       description: 'Printer EPSON L3150 tidak dapat mencetak invoice akhir bulan.',
-      category: 'Support IT', projectKendala: 'Printer & Mesin Fotokopi',
+      category: 'Support', projectKendala: 'Printer & Mesin Fotokopi',
       location: 'Gedung A, Lantai 2 - Ruang Finance', priority: 'HIGH',
       createdBy: 'USR-001', createdByDept: 'Finance & Accounting',
       requestedBy: 'USR-001', requestedByDept: 'Finance & Accounting',
@@ -122,7 +122,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-002', title: 'Gagal Login Akun ERP SAP Keuangan',
       description: 'User account locked due to 3 incorrect password attempts.',
-      category: 'IT Programmer', projectKendala: 'Maintenance ERP Desktop',
+      category: 'Software', projectKendala: 'Maintenance ERP Desktop',
       location: 'Gedung A, Lantai 3 - Akuntansi', priority: 'CRITICAL', outcome: 'Selesai',
       createdBy: 'USR-001', createdByDept: 'Finance & Accounting',
       requestedBy: 'USR-001', requestedByDept: 'Finance & Accounting',
@@ -134,7 +134,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-003', title: 'Koneksi Wifi Boardroom Drop',
       description: 'AP Aruba sering disconnect saat video conference.',
-      category: 'Support IT', projectKendala: 'Koneksi Wifi & Jaringan Kantor',
+      category: 'Support', projectKendala: 'Koneksi Wifi & Jaringan Kantor',
       location: 'Gedung Utama, Lantai 5 - Boardroom', priority: 'HIGH',
       createdBy: 'USR-002', createdByDept: 'Human Resources',
       requestedBy: 'USR-002', requestedByDept: 'Human Resources',
@@ -148,7 +148,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-004', title: 'Request Lisensi Figma Professional',
       description: 'Permintaan lisensi Figma untuk 2 staff UI/UX baru.',
-      category: 'IT Programmer', projectKendala: 'Development Aplikasi / Sistem Baru',
+      category: 'Software', projectKendala: 'Development Aplikasi / Sistem Baru',
       location: 'Gedung B, Lantai 4 - Tim Desain', priority: 'LOW',
       createdBy: 'USR-003', createdByDept: 'Marketing & Sales',
       requestedBy: 'USR-003', requestedByDept: 'Marketing & Sales',
@@ -159,7 +159,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-005', title: 'Server Database Payroll High CPU',
       description: 'Alert Zabbix: DB-PAYROLL utilisasi memory 96%.',
-      category: 'IT Programmer', projectKendala: 'Pengelolaan Database dan Backup Sistem ERP',
+      category: 'Software', projectKendala: 'Pengelolaan Database dan Backup Sistem ERP',
       location: 'Data Center Lt 1 - Server Room A', priority: 'CRITICAL',
       createdBy: 'ADMIN-001', createdByDept: 'Enterprise IT Governance',
       requestedBy: 'ADMIN-001', requestedByDept: 'Enterprise IT Governance',
@@ -171,7 +171,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-006', title: 'Monitor PC Kasir Bergaris',
       description: 'Monitor Dell 24 inch bergaris hijau vertikal.',
-      category: 'Support IT', projectKendala: 'Hardware Laptop, PC & Monitor',
+      category: 'Support', projectKendala: 'Hardware Laptop, PC & Monitor',
       location: 'Cabang Thamrin - Front Desk', priority: 'MEDIUM', outcome: 'Selesai',
       createdBy: 'USR-004', createdByDept: 'Operasional',
       requestedBy: 'USR-004', requestedByDept: 'Operasional',
@@ -183,7 +183,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-007', title: 'Email Kantor Tidak Bisa Kirim Eksternal',
       description: 'Seluruh divisi Marketing tidak bisa kirim email ke domain eksternal.',
-      category: 'Support IT', projectKendala: 'Email Perusahaan & Office 365',
+      category: 'Support', projectKendala: 'Email Perusahaan & Office 365',
       location: 'Gedung A, Lantai 4 - Marketing', priority: 'HIGH',
       createdBy: 'USR-003', createdByDept: 'Marketing & Sales',
       requestedBy: 'USR-003', requestedByDept: 'Marketing & Sales',
@@ -195,7 +195,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-008', title: 'Instalasi ERP Desktop untuk 10 User',
       description: 'Instalasi ERP Desktop client untuk 10 staf baru.',
-      category: 'IT Programmer', projectKendala: 'Release ERP Desktop Production',
+      category: 'Software', projectKendala: 'Release ERP Desktop Production',
       location: 'Gedung B, Lantai 2 - Purchasing', priority: 'MEDIUM',
       createdBy: 'ADMIN-001', createdByDept: 'Enterprise IT Governance',
       requestedBy: 'ADMIN-001', requestedByDept: 'Enterprise IT Governance',
@@ -207,7 +207,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-009', title: 'Lampu Ceiling AC Mati Ruang Rapat',
       description: 'Lampu LED di plafon ruang rapat mati total.',
-      category: 'Support IT', projectKendala: 'CCTV & Keamanan Akses Fisik IT',
+      category: 'Support', projectKendala: 'CCTV & Keamanan Akses Fisik IT',
       location: 'Gedung Utama, Lantai 3 - Ruang Rapat', priority: 'MEDIUM', outcome: 'Selesai',
       createdBy: 'USR-002', createdByDept: 'Human Resources',
       requestedBy: 'USR-002', requestedByDept: 'Human Resources',
@@ -219,7 +219,7 @@ async function seedTickets() {
     {
       id: 'TCK-202609-010', title: 'Bug Modul Payroll ERP Web',
       description: 'Perhitungan lembur tidak sesuai formula.',
-      category: 'IT Programmer', projectKendala: 'Penanganan Bug ERP Web',
+      category: 'Software', projectKendala: 'Penanganan Bug ERP Web',
       location: 'Data Center Lt 1', priority: 'CRITICAL',
       createdBy: 'USR-004', createdByDept: 'Operasional',
       requestedBy: 'USR-004', requestedByDept: 'Operasional',

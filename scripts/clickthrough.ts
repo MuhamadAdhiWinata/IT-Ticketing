@@ -346,7 +346,7 @@ async function main() {
     record('identitas akun diatur via API', setResult === 200, `status=${setResult}`);
 
     // Tiket uji dibuat SEBELUM muat ulang supaya ikut terbawa ke store (dipakai panel tracking).
-    const newTicket = await evalJS(page, `fetch('/api/tickets',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({title:'Tiket uji identitas pelapor',description:'Dibuat untuk verifikasi label identitas',category:'IT Programmer',project_kendala:'Development Aplikasi / Sistem Baru',priority:'LOW',shouldIssue:false})}).then(r=>r.json()).then(j=>j.data)`).catch(() => null);
+    const newTicket = await evalJS(page, `fetch('/api/tickets',{method:'POST',credentials:'include',headers:{'content-type':'application/json'},body:JSON.stringify({title:'Tiket uji identitas pelapor',description:'Dibuat untuk verifikasi label identitas',category:'Software',project_kendala:'Development Aplikasi / Sistem Baru',priority:'LOW',shouldIssue:false})}).then(r=>r.json()).then(j=>j.data)`).catch(() => null);
     record('tiket uji dibuat', !!newTicket?.id, newTicket?.id || 'gagal');
     record('respons tiket memuat project_kendala',
       newTicket?.project_kendala === 'Development Aplikasi / Sistem Baru',

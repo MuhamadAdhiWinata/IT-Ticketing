@@ -25,7 +25,7 @@ const AM: ActionRole[] = ['ADMIN', 'MEMBER'];
 
 export const LAYANAN_PRESETS: LayananPreset[] = [
   {
-    id: 'CAT-02', name: 'IT Programmer', code: 'SW', prefix: 'TIKSW', itemLabel: 'Aplikasi', requireLocation: true, allowGuest: false, sortOrder: 1,
+    id: 'CAT-02', name: 'Software', code: 'SW', prefix: 'TIKSW', itemLabel: 'Aplikasi', requireLocation: true, allowGuest: false, sortOrder: 1,
     phases: [
       { name: 'Baru', isInitial: true, actions: [A('ACKNOWLEDGE', ['ADMIN'])] },
       { name: 'Diakui', actions: [A('TRIAGE_FORM', ['ADMIN']), A('TRANSFER', ['ADMIN'])] },
@@ -39,7 +39,7 @@ export const LAYANAN_PRESETS: LayananPreset[] = [
     ],
   },
   {
-    id: 'CAT-01', name: 'Support IT', code: 'SP', prefix: 'TIKSP', itemLabel: 'Kendala', requireLocation: true, allowGuest: false, sortOrder: 2,
+    id: 'CAT-01', name: 'Support', code: 'SP', prefix: 'TIKSP', itemLabel: 'Kendala', requireLocation: true, allowGuest: false, sortOrder: 2,
     phases: [
       { name: 'Baru', isInitial: true, actions: [A('ACKNOWLEDGE', ['ADMIN'])] },
       { name: 'Diakui', actions: [A('ASSIGN', ['ADMIN']), A('TRANSFER', ['ADMIN'])] },

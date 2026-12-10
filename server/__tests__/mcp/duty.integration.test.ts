@@ -27,7 +27,7 @@ afterAll(async () => {
 });
 
 async function seedSw(opts: Parameters<typeof seedTicket>[0] = {}) {
-  return seedTicket({ ...opts, category: 'IT Programmer' });
+  return seedTicket({ ...opts, category: 'Software' });
 }
 
 const wipe = async () => { await db.delete(dutySchedules).where(inArray(dutySchedules.userId, [IT_A.id, IT_B.id])); clearDutyCache(); };

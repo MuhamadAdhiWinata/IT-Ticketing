@@ -273,7 +273,7 @@
         v-if="isAddModalOpen"
         class="fixed inset-0 bg-foreground/40 backdrop-blur-sm z-modal flex items-center justify-center p-4"
       >
-        <div class="bg-surface rounded-lg border border-border p-6 max-w-lg w-full shadow-lg space-y-4">
+        <div class="bg-surface rounded-lg border border-border p-6 max-w-lg w-full max-h-[90dvh] overflow-y-auto shadow-lg space-y-4">
           <div class="flex items-center justify-between border-b border-border pb-3">
             <h3 class="text-base font-bold text-foreground flex items-center gap-2">
               <Clock class="w-5 h-5 text-primary" />
@@ -285,6 +285,7 @@
           </div>
 
           <form @submit.prevent="submitWorklog" class="space-y-4">
+            <p class="text-xs text-foreground">Dicatat untuk: <strong>{{ currentWorker?.name }}</strong></p>
             <div>
               <AppSelect
                 v-model="newWlTicketId"
@@ -369,9 +370,10 @@
               <button
                 v-if="!isRichTextEmpty(newWlDesc)"
                 type="submit"
+                :disabled="isSavingWorklog"
                 class="px-5 py-2 bg-primary hover:bg-primary-hover text-primary-foreground text-xs font-bold rounded-lg shadow-xs cursor-pointer"
               >
-                Simpan Log
+                {{ isSavingWorklog ? 'Menyimpan...' : 'Simpan Log' }}
               </button>
             </div>
           </form>
@@ -442,6 +444,8 @@ const selectedWorkerId = ref(
 );
 
 const isAddModalOpen = ref(false);
+const isSavingWorklog = ref(false);
+const currentWorker = computed(() => store.allUsers.find(u => u.id === selectedWorkerId.value) || store.currentUser);
 const newWlTicketId = ref('');
 const newWlDate = ref(getTodayIso());
 const newWlStart = ref('09:00');
@@ -643,33 +647,36 @@ const uploadInlineImage = async (file: File): Promise<string> => {
 };
 
 const submitWorklog = async () => {
+  if (isSavingWorklog.value) return;
   if (!newWlTicketId.value || !stageOptions.value.some(option => option.value === newWlStage.value) || isRichTextEmpty(newWlDesc.value)) return;
 
-  const currentWorker = store.allUsers.find(u => u.id === selectedWorkerId.value) || store.currentUser;
+  isSavingWorklog.value = true;
+  try {
+    await store.addCustomWorklog(newWlTicketId.value, {
+      date: newWlDate.value || getTodayIso(),
+      start_at: newWlStart.value,
+      finish_at: newWlFinish.value,
+      duration_minutes: newWlDuration.value,
+      description: newWlDesc.value.trim(),
+      stageKey: newWlStage.value,
+      worker_id: currentWorker.value?.id,
+      worker_name: currentWorker.value?.name,
+    });
 
-  await store.addCustomWorklog(newWlTicketId.value, {
-    date: newWlDate.value || getTodayIso(),
-    start_at: newWlStart.value,
-    finish_at: newWlFinish.value,
-    duration_minutes: newWlDuration.value,
-    description: newWlDesc.value.trim(),
-    stageKey: newWlStage.value,
-    worker_id: currentWorker?.id,
-    worker_name: currentWorker?.name,
-  });
-
-  toast('Log pekerjaan berhasil disimpan.', 'success');
-  newWlDesc.value = '';
-  newWlTicketId.value = '';
-  newWlStage.value = '';
-  isAddModalOpen.value = false;
+    toast('Log pekerjaan berhasil disimpan.', 'success');
+    newWlDesc.value = '';
+    newWlTicketId.value = '';
+    newWlStage.value = '';
+    isAddModalOpen.value = false;
+  } catch (e: any) {
+    toast(e?.data?.statusMessage || e?.message || 'Gagal menyimpan log pekerjaan.', 'error');
+  } finally {
+    isSavingWorklog.value = false;
+  }
 };
 
 const handleExportExcel = () => {
-  const workerName = selectedWorkerId.value !== 'ALL'
-    ? store.allUsers.find(u => u.id === selectedWorkerId.value)?.name
-    : undefined;
-  exportWorklogsToExcel(store.tickets, workerName, {
+  exportWorklogsToExcel(store.tickets, selectedWorkerId.value !== 'ALL' ? selectedWorkerId.value : undefined, {
     start: startDate.value,
     end: endDate.value,
   });

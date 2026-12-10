@@ -225,7 +225,7 @@ describe('requiredPending', () => {
 });
 
 describe('seed fase tanpa kolom legacy', () => {
-  it.each(['IT Programmer', 'Support IT', 'Pengadaan'])('%s memiliki fase dan log konsisten sejak insert', async category => {
+  it.each(['Software', 'Support', 'Pengadaan'])('%s memiliki fase dan log konsisten sejak insert', async category => {
     for (const name of ['Baru', 'Dikerjakan', 'Selesai']) {
       const id = await seedTicket({ category, phase: name });
       created.push(id);

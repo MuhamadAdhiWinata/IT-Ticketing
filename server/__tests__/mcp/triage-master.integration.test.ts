@@ -52,7 +52,7 @@ describe('master triase', () => {
       impacts: [...b.impacts, { id: 'KRITIS', label: 'Kritis Nasional', is_active: true }],
       matrix: { ...b.matrix, KRITIS: { TINGGI: 'P1', SEDANG: 'P1', RENDAH: 'P2' } },
     });
-    const id = await seedTicket({ category: 'IT Programmer', phase: 'Diakui' });
+    const id = await seedTicket({ category: 'Software', phase: 'Diakui' });
     await triageTicket(PM, { ticketId: id, ticket_type: 'INSIDEN', impact: 'KRITIS', urgency: 'RENDAH' });
     const [t] = await db.select().from(tickets).where(eq(tickets.id, id));
     expect(t!.impact).toBe('KRITIS');

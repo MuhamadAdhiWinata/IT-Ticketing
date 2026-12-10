@@ -116,26 +116,7 @@
               </div>
             </div>
 
-            <!-- Remember me + Forgot password -->
-            <div class="flex items-center justify-between mt-0.5">
-              <label class="flex items-center gap-2 cursor-pointer select-none min-h-11">
-                <input
-                  v-model="rememberMe"
-                  type="checkbox"
-                  class="w-4 h-4 rounded border-2 cursor-pointer accent-primary"
-                />
-                <span class="text-xs font-medium text-muted-foreground">
-                  Ingat saya
-                </span>
-              </label>
-              <a
-                href="#"
-                class="text-xs font-semibold text-primary transition-colors hover:underline inline-flex items-center min-h-11"
-                @click.prevent
-              >
-                Lupa password?
-              </a>
-            </div>
+            <p class="text-xs text-muted-foreground mt-0.5">Lupa password? Hubungi admin IT.</p>
 
             <!-- Sign In Button -->
             <button
@@ -226,7 +207,6 @@ const isDev = useRuntimeConfig().public.appEnv !== 'production';
 const email = ref(isDev ? 'sysadmin@company.co.id' : '');
 const password = ref(isDev ? 'password123' : '');
 const showPassword = ref(false);
-const rememberMe = ref(false);
 
 const handleLogin = async () => {
   const success = await authStore.login(email.value, password.value);

@@ -116,9 +116,9 @@
           </div>
 
           <!-- Filter Divisi Layanan + Search -->
-          <div class="flex items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
             <span class="font-bold text-foreground shrink-0">Filter Divisi Layanan:</span>
-            <div class="min-w-[200px] flex-1">
+            <div class="min-w-0 w-full flex-1">
               <AppSelect
                 v-model="selectedCategoryFilter"
                 :options="categoryFilterOptions"
@@ -127,7 +127,7 @@
                 searchPlaceholder="Cari Divisi Layanan..."
               />
             </div>
-            <div class="min-w-[200px] flex-1">
+            <div class="min-w-0 w-full flex-1">
               <input
                 v-model="projectKendalaSearch"
                 type="text"
@@ -204,9 +204,9 @@
           </div>
 
           <!-- Filter Aplikasi/Kendala Induk + Search -->
-          <div class="flex items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
+          <div class="flex flex-col sm:flex-row sm:items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
             <span class="font-bold text-foreground shrink-0">Filter Aplikasi/Kendala:</span>
-            <div class="min-w-[200px] flex-1">
+            <div class="w-full min-w-0 sm:min-w-[200px] sm:w-auto flex-1">
               <AppSelect
                 v-model="selectedProjectKendalaFilter"
                 :options="projectKendalaFilterOptions"
@@ -215,7 +215,7 @@
                 searchPlaceholder="Cari Aplikasi/Kendala..."
               />
             </div>
-            <div class="min-w-[200px] flex-1">
+            <div class="w-full min-w-0 sm:min-w-[200px] sm:w-auto flex-1">
               <input
                 v-model="submoduleSearch"
                 type="text"
@@ -381,9 +381,9 @@
 
           <template v-else>
             <!-- Filter Perusahaan Induk -->
-            <div class="flex items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
+            <div class="flex flex-col sm:flex-row sm:items-center gap-2 bg-muted p-3 rounded-xl border border-border text-xs">
               <span class="font-bold text-foreground shrink-0">Filter Perusahaan:</span>
-              <div class="min-w-[200px] flex-1">
+              <div class="w-full min-w-0 sm:min-w-[200px] sm:w-auto flex-1">
                 <AppSelect
                   v-model="selectedDivisionCompanyFilter"
                   :options="divisionCompanyFilterOptions"
@@ -457,7 +457,7 @@
                 <th class="p-3">Perusahaan</th>
                 <th class="p-3">Divisi / Departemen</th>
                 <th class="p-3">Role Hak Akses</th>
-                <th class="p-3 text-center">Status Login</th>
+                <th class="p-3 text-center">Akun</th>
                 <th class="p-3 text-right">Aksi</th>
               </tr>
             </thead>
@@ -508,9 +508,8 @@
                     v-if="store.currentUser?.id === u.id"
                     class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
                   >
-                    Aktif
+                    Akun Anda
                   </span>
-                  <span v-else class="text-[10px] text-muted-foreground">Offline</span>
                 </td>
                 <td class="p-3 text-right">
                   <button
@@ -952,12 +951,16 @@ const saveProjectKendalaForm = async () => {
     category_id: subForm.value.category_id,
     name: subForm.value.name.trim(),
   };
-  if (editingSubId.value) {
-    await store.updateProjectKendala(payload);
-  } else {
-    await store.addProjectKendala(payload);
+  try {
+    if (editingSubId.value) {
+      await store.updateProjectKendala(payload);
+    } else {
+      await store.addProjectKendala(payload);
+    }
+    isProjectKendalaModalOpen.value = false;
+  } catch (e: any) {
+    toast(e?.data?.statusMessage || e?.message || 'Gagal menyimpan aplikasi/kendala.', 'error');
   }
-  isProjectKendalaModalOpen.value = false;
 };
 
 const deleteProjectKendala = async (id: string) => {
@@ -993,12 +996,16 @@ const saveSubmoduleForm = async () => {
     project_kendala_id: smForm.value.project_kendala_id,
     name: smForm.value.name.trim(),
   };
-  if (editingSmId.value) {
-    await store.updateSubmodule(payload);
-  } else {
-    await store.addSubmodule(payload);
+  try {
+    if (editingSmId.value) {
+      await store.updateSubmodule(payload);
+    } else {
+      await store.addSubmodule(payload);
+    }
+    isSubmoduleModalOpen.value = false;
+  } catch (e: any) {
+    toast(e?.data?.statusMessage || e?.message || 'Gagal menyimpan modul.', 'error');
   }
-  isSubmoduleModalOpen.value = false;
 };
 
 const deleteSubmodule = async (id: string) => {

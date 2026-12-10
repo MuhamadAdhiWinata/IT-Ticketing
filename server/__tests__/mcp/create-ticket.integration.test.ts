@@ -24,7 +24,7 @@ const form = (over: Record<string, unknown> = {}) => ({
 beforeAll(async () => {
   await seedUsers(); await seedRbac(); await loadRbac();
   await seedLayanan();
-  const cat = (await db.select().from(categories).where(eq(categories.name, 'IT Programmer')))[0]!;
+  const cat = (await db.select().from(categories).where(eq(categories.name, 'Software')))[0]!;
   categoryId = cat.id;
   await db.insert(projectKendala).values({ id: 'CRT-APP', categoryId: cat.id, name: 'CRT App' }).onDuplicateKeyUpdate({ set: { name: 'CRT App' } });
   await db.insert(submodules).values({ id: 'CRT-MOD', projectKendalaId: 'CRT-APP', name: 'CRT Modul' }).onDuplicateKeyUpdate({ set: { name: 'CRT Modul' } });
@@ -57,7 +57,7 @@ describe('whoami dan form schema', () => {
 
   it('form schema: aplikasi dan modul dari master, enum tiket', async () => {
     const r = await (await as(IT_A)).call('get_ticket_form_schema');
-    const app = r.data.categories.find((c: any) => c.name === 'IT Programmer').applications.find((a: any) => a.name === 'CRT App');
+    const app = r.data.categories.find((c: any) => c.name === 'Software').applications.find((a: any) => a.name === 'CRT App');
     expect(app.modules).toEqual(['CRT Modul']);
     expect(r.data.units).toContain('IIE');
     expect(r.data.work_statuses.map((o: any) => o.value)).toContain('TERGANGGU');
@@ -68,7 +68,7 @@ describe('whoami dan form schema', () => {
 describe('create_ticket', () => {
   it('MCP menolak category_id kosong dan nama kategori legacy', async () => {
     const caller = await as(IT_A);
-    for (const body of [form({ category_id: undefined }), form({ category: 'IT Programmer' })]) {
+    for (const body of [form({ category_id: undefined }), form({ category: 'Software' })]) {
       expect((await caller.call('create_ticket', body)).isError).toBe(true);
     }
   });

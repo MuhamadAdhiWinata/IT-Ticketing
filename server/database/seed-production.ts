@@ -47,7 +47,7 @@ await db.insert(companySettings).values({
 }).onDuplicateKeyUpdate({ set: { id: 'default' } });
 console.log("[SEED:PROD] company_settings 'default' siap.");
 
-// Nama lama 'IT Programmer' / 'Support IT' dipertahankan (kode lama masih mencocokkan nama); code SW/SP/PD jadi pengenal baru.
+// Divisi Layanan dicari lewat code SW/SP/PD; nama bebas diubah admin di Master Data.
 await seedLayanan();
 await ensureGuestUser();
 console.log('[SEED:PROD] Divisi Layanan (Software, Support, Pengadaan), fase, dan aksi siap.');
