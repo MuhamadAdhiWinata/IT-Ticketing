@@ -46,7 +46,7 @@
         </div>
         <button
           @click="resetFilters"
-          class="text-xs font-bold text-muted-foreground hover:text-foreground dark:hover:text-foreground underline cursor-pointer"
+          class="min-h-10 px-2 text-xs font-bold text-muted-foreground hover:text-foreground dark:hover:text-foreground underline cursor-pointer"
         >
           Reset Filter
         </button>
@@ -212,35 +212,35 @@
                 :key="t.id"
                 class="hover:bg-muted/50 transition-colors"
               >
-                <td class="p-3 font-mono font-bold text-primary">
+                <td class="p-3 font-mono font-bold text-primary whitespace-nowrap">
                   {{ t.id }}
                 </td>
                 <td class="p-3 font-semibold text-foreground max-w-xs truncate">
                   {{ t.title }}
                 </td>
-                <td class="p-3 text-muted-foreground">
+                <td class="p-3 text-muted-foreground whitespace-nowrap">
                   {{ t.category }}
                 </td>
-                <td class="p-3">
+                <td class="p-3 min-w-[220px]">
                   <span class="font-medium text-foreground block">{{ t.requestedByName }}</span>
                   <span class="text-[10px] text-muted-foreground block">{{ formatOrgLabel({ company: t.requested_by_company, division: t.requested_by_division, department: t.requestedByDept || t.created_by_dept }) || '-' }}</span>
                 </td>
                 <td class="p-3 text-[11px] text-foreground font-medium">
                   {{ getTicketContributors(t) }}
                 </td>
-                <td class="p-3">
+                <td class="p-3 min-w-[200px]">
                   <PriorityBadge :ticket="t" show-impact />
                 </td>
                 <td class="p-3">
                   <UiStatusBadge :phase="t.phase" :label="t.status_label" size="xs" />
                 </td>
-                <td class="p-3 text-[11px] text-muted-foreground font-mono">
+                <td class="p-3 text-[11px] text-muted-foreground font-mono whitespace-nowrap">
                   {{ t.completed_at ? t.completed_at.split('T')[0] : '-' }}
                 </td>
                 <td class="p-3 text-right">
                   <button
                     @click="store.openTicketDetail(t.id)"
-                    class="text-primary hover:underline font-bold text-xs cursor-pointer"
+                    class="min-h-10 px-2 text-primary hover:underline font-bold text-xs cursor-pointer"
                   >
                     Detail
                   </button>
