@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '~/server/database/client';
 import { tickets, files } from '~/server/database/schema';
 import { runTicketAction, reopenTicket } from '~/server/services/ticketing/workflow';
+import { getAllowedActions } from '~/server/services/ticketing/permissions';
 import { IT_A, closeAll, seedTicket, seedUsers, PM, detail } from './helpers';
 
 beforeAll(seedUsers);
@@ -41,6 +42,14 @@ describe('solusi penyelesaian', () => {
     const pd = await seedTicket({ phase: 'Dikerjakan', category: 'Pengadaan', assignedTo: IT_A.id });
     await finish(pd, { summary: 'barang diterima' });
     expect([(await row(pd)).solutionType, (await row(pd)).resolutionSummary]).toEqual([null, 'barang diterima']);
+  });
+
+  it('Pengadaan dengan SEMENTARA lama tetap bisa FINISH membawa ringkasan baru', async () => {
+    const pd = await seedTicket({ phase: 'Dikerjakan', category: 'Pengadaan', assignedTo: IT_A.id });
+    await db.update(tickets).set({ solutionType: 'SEMENTARA', techDebtUrl: null }).where(eq(tickets.id, pd));
+    expect((await getAllowedActions(db, IT_A, pd)).transitions.map(x => x.action)).toContain('FINISH');
+    await finish(pd, { summary: 'barang diterima' });
+    expect([(await row(pd)).outcome, (await row(pd)).solutionType]).toEqual(['Selesai', null]);
   });
 
   it('solution hanya untuk transisi ke SELESAI', async () => {
