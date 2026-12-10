@@ -35,7 +35,7 @@
               {{ shown.isNew ? `Token "${shown.name}" dibuat.` : `Token "${shown.name}"` }}
               <span class="font-normal text-muted-foreground">Anda dapat melihatnya lagi kapan saja dari daftar di bawah.</span>
             </p>
-            <UiButton size="xs" class="min-h-10" variant="ghost" @click="shown = null">Tutup</UiButton>
+            <UiButton size="xs" class="min-h-11 md:min-h-10" variant="ghost" @click="shown = null">Tutup</UiButton>
           </div>
           <div class="flex items-center gap-2">
             <code class="flex-1 px-3 py-2 rounded-lg border border-border bg-surface text-[11px] font-mono text-foreground break-all select-all">{{ shown.token }}</code>
@@ -95,13 +95,13 @@
                   <UiButton
                     v-if="!t.revoked_at && t.can_reveal"
                     size="xs"
-                    class="min-h-10"
+                    class="min-h-11 md:min-h-10"
                     variant="secondary"
                     :loading="revealingId === t.id"
                     @click="reveal(t)"
                   >Lihat</UiButton>
                   <span v-else-if="!t.revoked_at" class="text-[11px] text-muted-foreground" title="Dibuat sebelum fitur lihat token. Buat token baru bila perlu.">Tidak dapat dilihat</span>
-                  <UiButton v-if="!t.revoked_at" size="xs" class="min-h-10" variant="danger" :loading="revokingId === t.id" @click="revoke(t)">Nonaktifkan</UiButton>
+                  <UiButton v-if="!t.revoked_at" size="xs" class="min-h-11 md:min-h-10" variant="danger" :loading="revokingId === t.id" @click="revoke(t)">Nonaktifkan</UiButton>
                 </td>
               </tr>
             </tbody>

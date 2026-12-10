@@ -114,7 +114,7 @@
             :aria-expanded="showMoreFilters"
             @click="showMoreFilters = !showMoreFilters"
             :class="[
-              'min-h-10 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors',
+              'min-h-11 md:min-h-10 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors',
               showMoreFilters || activeMoreFilters.length ? 'bg-primary/10 text-primary border-primary/20' : 'bg-surface text-muted-foreground border-border hover:bg-muted',
             ]"
           >
@@ -137,11 +137,11 @@
             type="button"
             @click="f.clear()"
             :aria-label="`Hapus filter ${f.label}: ${f.value}`"
-            class="min-h-9 inline-flex items-center gap-1 px-3 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold hover:bg-primary/15"
+            class="min-h-11 md:min-h-9 inline-flex items-center gap-1 px-3 rounded-full border border-primary/20 bg-primary/10 text-primary text-[11px] font-semibold hover:bg-primary/15"
           >
             {{ f.label }}: {{ f.value }} <X class="w-3 h-3" />
           </button>
-          <button type="button" @click="resetMoreFilters" class="min-h-9 px-2 text-[11px] font-semibold text-muted-foreground underline hover:text-foreground">Reset semua</button>
+          <button type="button" @click="resetMoreFilters" class="min-h-11 md:min-h-9 px-2 text-[11px] font-semibold text-muted-foreground underline hover:text-foreground">Reset semua</button>
         </div>
       </div>
 
@@ -178,7 +178,7 @@
         :aria-pressed="statusFilter === s.value"
         @click="statusFilter = s.value"
         :class="[
-          'min-h-9 px-3 rounded-full border text-xs font-semibold transition-colors',
+          'min-h-11 md:min-h-9 px-3 rounded-full border text-xs font-semibold transition-colors',
           statusFilter === s.value ? 'bg-primary text-primary-foreground border-primary' : 'bg-surface text-muted-foreground border-border hover:bg-muted',
         ]"
       >{{ s.label }}</button>

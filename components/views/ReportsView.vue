@@ -410,7 +410,7 @@ const timePresetOptions = [
 ];
 
 const itWorkers = computed(() => {
-  return store.allUsers.filter(u => isITRole(u.role) && u.role !== 'SYSTEM_ADMIN');
+  return store.allUsers.filter(u => isITRole(u.role));
 });
 
 const workerOptions = computed(() => [
@@ -480,13 +480,15 @@ const matchingTickets = computed(() => {
   });
 });
 
+// Tanggal kalender lokal pengguna (WIB), bukan UTC: awal bulan pukul 00-07 WIB masih bulan baru.
+const localYmd = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 const dateRange = computed(() => {
   const today = new Date();
-  const end = today.toISOString().slice(0, 10);
+  const end = localYmd(today);
   if (timePreset.value === 'TODAY') return { start: end, end };
   if (timePreset.value === '7_DAYS') {
     today.setDate(today.getDate() - 6);
-    return { start: today.toISOString().slice(0, 10), end };
+    return { start: localYmd(today), end };
   }
   if (timePreset.value === 'THIS_MONTH') return { start: `${end.slice(0, 7)}-01`, end };
   if (timePreset.value === 'CUSTOM') return { start: customStartDate.value, end: customEndDate.value };
@@ -532,16 +534,10 @@ const workerRecapData = computed(() => {
     const completedCount = contributedTickets.filter(t => t.phase?.is_final).length;
     const inProgressCount = contributedTickets.filter(t => matchesStateFilter(t, 'BERJALAN')).length;
 
-    let userMinutes = 0;
-    let worklogCount = 0;
-    contributedTickets.forEach(t => {
-      (t.worklogs || []).forEach(wl => {
-        if (wl.worker_id === user.id && matchesDate(wl.date || wl.created_at || '')) {
-          userMinutes += wl.duration_minutes || 0;
-          worklogCount++;
-        }
-      });
-    });
+    // Jam kerja dari tanggal worklog, termasuk log periode ini pada tiket lama.
+    const userLogs = filteredWorklogs.value.filter(item => item.wl.worker_id === user.id);
+    const userMinutes = userLogs.reduce((sum, item) => sum + (item.wl.duration_minutes || 0), 0);
+    const worklogCount = userLogs.length;
 
     const avgDuration = worklogCount > 0 ? Math.round(userMinutes / worklogCount) : 0;
 

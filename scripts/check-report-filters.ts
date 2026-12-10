@@ -23,7 +23,7 @@ assert.deepEqual(report.filteredWorklogs.value.map((x: any) => x.wl.id), ['1', '
 assert.equal(report.totalFilteredHours.value, '2.0');
 assert.equal(report.workerRecapData.value.length, 1);
 assert.equal(report.workerRecapData.value[0].totalContributed, 1);
-assert.equal(report.workerRecapData.value[0].totalHours, '1.0');
+assert.equal(report.workerRecapData.value[0].totalHours, '2.0');
 report.handleExportActiveTab();
 assert.equal(exported[1], 'u1');
 assert.deepEqual(exported[0].flatMap((t: any) => t.worklogs.map((wl: any) => wl.id)), ['1', '2', '3']);
