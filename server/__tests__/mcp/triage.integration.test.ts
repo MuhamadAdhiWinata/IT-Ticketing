@@ -35,6 +35,14 @@ describe('solusi penyelesaian', () => {
     await expect(finish(id, { type: 'SEMENTARA', summary: 'x', odoo_task_url: 'javascript:alert(1)', tech_debt_url: 'https://a.test' })).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  it('Jenis Solusi wajib kecuali Pengadaan', async () => {
+    const sp = await seedTicket({ phase: 'Dikerjakan', assignedTo: IT_A.id });
+    await expect(finish(sp, { summary: 'x' })).rejects.toMatchObject({ statusCode: 400 });
+    const pd = await seedTicket({ phase: 'Dikerjakan', category: 'Pengadaan', assignedTo: IT_A.id });
+    await finish(pd, { summary: 'barang diterima' });
+    expect([(await row(pd)).solutionType, (await row(pd)).resolutionSummary]).toEqual([null, 'barang diterima']);
+  });
+
   it('solution hanya untuk transisi ke SELESAI', async () => {
     const id = await seedTicket({ phase: 'Baru', assignedTo: IT_A.id });
     await expect(runTicketAction(PM, { ticketId: id, fromPhase: (await row(id)).phaseId!, action: 'NEXT_PHASE', solution: { type: 'PANDUAN', summary: 'x' } })).rejects.toMatchObject({ statusCode: 400 });

@@ -24,7 +24,8 @@ export default defineNuxtConfig({
       ],
     },
     workbox: {
-      navigateFallbackDenylist: [/^\/api\//],
+      // HTML selalu dari server; fallback "/" tidak di-precache sehingga SW gagal saat start.
+      navigateFallback: undefined,
       globPatterns: ['**/*.{js,css,png,svg,ico}'],
       runtimeCaching: [
         {
@@ -55,6 +56,10 @@ export default defineNuxtConfig({
       enabled: false,
     },
   },
+  // Cek build baru tiap 5 menit; tab yang lama terbuka dimuat ulang saat pindah tampilan (plugins/build-update.client.ts).
+  experimental: { checkOutdatedBuildInterval: 5 * 60_000 },
+  // sw.js tanpa Cache-Control dicache Cloudflare 4 jam; paksa revalidasi supaya rilis baru langsung terbaca.
+  routeRules: { '/sw.js': { headers: { 'cache-control': 'no-cache' } } },
   alias: {
     '~': resolve(__dirname, '.'),
     '@': resolve(__dirname, '.'),

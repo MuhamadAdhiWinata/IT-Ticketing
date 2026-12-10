@@ -78,8 +78,8 @@
 
       <TicketTriagePanel v-if="store.currentUser" :ticket="ticket" />
 
-      <div v-if="ticket.solution_type" class="bg-muted/50 p-4 rounded-lg border border-border space-y-1.5">
-        <span class="text-[10px] uppercase tracking-wider text-muted-foreground font-bold block">Solusi Penyelesaian ({{ labelOf(SOLUTION_TYPES, ticket.solution_type) }})</span>
+      <div v-if="ticket.solution_type || ticket.resolution_summary" class="bg-muted/50 p-4 rounded-lg border border-border space-y-1.5">
+        <span class="text-[10px] uppercase tracking-wider text-muted-foreground font-bold block">{{ isProcurement ? 'Hasil Pengadaan' : 'Solusi Penyelesaian' }}<template v-if="ticket.solution_type && !isProcurement"> ({{ labelOf(SOLUTION_TYPES, ticket.solution_type) }})</template></span>
         <p class="text-xs text-foreground whitespace-pre-line leading-relaxed">{{ ticket.resolution_summary }}</p>
         <p v-if="ticket.odoo_task_url" class="text-xs">Task Odoo: <a :href="ticket.odoo_task_url" target="_blank" rel="noopener noreferrer" class="text-primary underline break-all">{{ ticket.odoo_task_url }}</a></p>
         <p v-if="ticket.tech_debt_url" class="text-xs">Utang teknis: <a :href="ticket.tech_debt_url" target="_blank" rel="noopener noreferrer" class="text-primary underline break-all">{{ ticket.tech_debt_url }}</a></p>

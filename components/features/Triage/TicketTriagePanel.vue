@@ -3,7 +3,7 @@
     <dl v-if="intake.length" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
       <div v-for="row in intake" :key="row.label"><dt class="text-muted-foreground">{{ row.label }}</dt><dd class="font-semibold break-words">{{ row.value }}</dd></div>
     </dl>
-    <p v-if="ticket.expected_behavior" class="text-xs whitespace-pre-line">Yang seharusnya terjadi: {{ ticket.expected_behavior }}</p>
+    <p v-if="ticket.expected_behavior && !profile.isProcurement" class="text-xs whitespace-pre-line">Yang seharusnya terjadi: {{ ticket.expected_behavior }}</p>
     <div v-if="ticket.evidence_steps" class="rich-text text-xs" v-html="toSafeHtml(ticket.evidence_steps)" />
     <p v-if="store.allowedActionsError[ticket.id]" role="alert" class="text-sm text-destructive">
       {{ store.allowedActionsError[ticket.id] }}
@@ -38,6 +38,7 @@ import { apiFetch } from '~/services/api';
 import { useAppStore } from '~/stores/app';
 import { toSafeHtml } from '~/utils/richText';
 import { labelOf, TICKET_TYPES, CHANNELS, AFFECTED_SCOPES, WORK_STATUSES, BLOCKED_BY, TRANSFER_TARGETS } from '~/utils/ticketSpec';
+import { getFormProfile } from '~/utils/formProfile';
 import { COVERAGE_LABEL, SLA_STATUS_LABEL } from '~/utils/slaCalc';
 import AcknowledgeAction from './actions/AcknowledgeAction.vue';
 import TriageFormAction from './actions/TriageFormAction.vue';
@@ -63,7 +64,8 @@ const triageStartedAt = computed(() => props.ticket.phase_log.find(log => phases
 watch(() => props.ticket.category_id, id => { void store.loadSlaMaster(id); }, { immediate: true });
 watch(() => [props.ticket.id, props.ticket.phase?.id], () => { if (!permissions.value) void store.loadAllowedActions(props.ticket.id); }, { immediate: true });
 // Baris kosong disembunyikan: tiap Divisi Layanan punya form dan proses sendiri (mis. Pengadaan tanpa field insiden).
-const filled = (rows: { label: string; value?: string | null }[]) => rows.filter(r => r.value != null && String(r.value).trim() !== '');
+const filled = (rows: { label: string; value?: string | null }[]) => rows.filter(r => r.value != null && !['', '-'].includes(String(r.value).trim()));
+const profile = computed(() => getFormProfile(store.categories.find(c => c.id === props.ticket.category_id)?.code));
 // Label opsi (Kanal Asal, Jenis/Sifat Permintaan) dari master opsi divisi tiket; fallback ke label bawaan lalu kode.
 const options = ref<OptionMap>({});
 watch(() => props.ticket.category_id, async (id) => {
@@ -79,10 +81,14 @@ const intake = computed(() => {
     { label: 'Divisi Pemohon', value: t.requested_by_division }, { label: 'Lokasi', value: t.location },
     { label: 'Kanal Asal', value: options.value.CHANNEL?.find(o => o.value === t.channel)?.label ?? labelOf(CHANNELS, t.channel) },
     { label: 'Jenis Permintaan', value: optLabel('REQUEST_KIND', t.request_kind) }, { label: 'Sifat Permintaan', value: optLabel('REQUEST_NATURE', t.request_nature) },
-    { label: 'Sejak kapan', value: t.since_at },
-    { label: 'Jumlah terdampak', value: labelOf(AFFECTED_SCOPES, t.affected_scope) },
-    { label: 'Pekerjaan', value: labelOf(WORK_STATUSES, t.work_status) },
-    { label: 'Cara lain', value: t.workaround }, { label: 'Kode referensi', value: t.external_ref },
+    // Field insiden tidak ada di form Pengadaan.
+    ...(profile.value.requiresIncidentFields ? [
+      { label: 'Sejak kapan', value: t.since_at },
+      { label: 'Jumlah terdampak', value: labelOf(AFFECTED_SCOPES, t.affected_scope) },
+      { label: 'Pekerjaan', value: labelOf(WORK_STATUSES, t.work_status) },
+      { label: 'Cara lain', value: t.workaround },
+    ] : []),
+    { label: 'Kode referensi', value: t.external_ref },
   ]);
 });
 const summaries = computed(() => {
@@ -105,7 +111,7 @@ const summaries = computed(() => {
       { label: 'Resolusi', value: `${t.sla.elapsed_resolution_hours} / ${t.sla.target_resolution_hours} jam · ${SLA_STATUS_LABEL[t.sla.resolution_status]}` },
     ] : [] },
     { title: 'Penanganan', rows: [
-      { label: 'Pelaksana', value: t.assignedToName }, { label: 'Waktu pengakuan', value: t.acknowledged_at },
+      { label: 'Waktu pengakuan', value: t.acknowledged_at },
       { label: 'Triase dimulai', value: triageStartedAt.value }, { label: 'Diterima Pelaksana', value: t.accepted_at },
       { label: 'Duty Engineer', value: t.duty_confirmed_at ? `${t.duty_confirmed_by} · ${t.duty_confirmed_at}` : null },
       { label: 'Pemohon menunggu sejak', value: t.waiting_started_at }, { label: 'Tertahan oleh', value: labelOf(BLOCKED_BY, t.blocked_by) },
